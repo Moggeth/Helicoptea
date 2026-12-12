@@ -1,5 +1,7 @@
 # Helicoptea
 
+The [12 December performance report](docs/PERFORMANCE-2026-12-12.md) covers depth-based ambient occlusion, grass rendering, scenery construction, shadow caching and cloth simulation. It includes per-aircraft measurements and instructions for repeating the comparison.
+
 [25 October performance pass](docs/PERFORMANCE-2026-10-25.md): grass culling, live particle uploads, phone bounds caching, scrolling-water caches and reusable engine bundles, with measured results and regression commands.
 
 Windows browser QA and captures use the shared `tools/browser-safety.mjs` launcher to prevent headless Chromium from trapping the real desktop pointer. Native mouse-capture acceptance is explicitly skipped on Windows; run it on an isolated Linux runner. Verify the guard with `node --test tests/browser-safety-checks.mjs`. See [pointer incident and recovery](docs/WINDOWS-POINTER-SAFETY.md).
