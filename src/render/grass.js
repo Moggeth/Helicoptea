@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { grassTiles } from './grassTiles.js';
+import { BLOCK, grassTiles } from './grassTiles.js';
 import { GARDEN, ROOM } from '../sim/layout.js';
 import { MAIN } from '../sim/world/plan.js';
 
@@ -50,7 +50,7 @@ export const WIND_GLSL = `
 // moves. A dense layer follows the camera; a sparse layer of clumps covers the whole garden. Blades bend
 // along an arc of constant length (drag ~ v^2), flutter, and get pressed flat under the rotor.
 const VERT_HEAD = `
-  attribute vec2 aCell;
+  attribute vec2 aBlock;
   uniform vec4 uWin; uniform vec2 uWinN; uniform vec4 uMaskRect; uniform sampler2D uMask;
   uniform vec4 uBlade; // width, min height, max height, near layer (1) / far layer (0)
   uniform vec4 uOther; // the other layer's window (centre x, z, radius) for cross-fading
@@ -65,6 +65,12 @@ const VERT_HEAD = `
   vec3 gPos; vec3 gNrm;
   void grassBlade(){
     float n = uWinN.x, m = uWinN.y;
+    int i = gl_InstanceID % ${BLOCK * BLOCK};
+    vec2 aCell = aBlock + vec2(i % ${BLOCK}, i / ${BLOCK});
+    if (aCell.x >= n || aCell.y >= m) {
+      gPos = vec3(0.0); gNrm = vec3(0.0, 1.0, 0.0); vGrassCol = vec3(0.0);
+      return;
+    }
     float X = uWin.x + aCell.x;
     float Z = uWin.y + aCell.y;
     vec2 cellId = vec2(X, Z);
@@ -106,8 +112,11 @@ const VERT_HEAD = `
     vec2 bend = lean + (sp > 1e-4 ? wv / sp : vec2(0.0)) * atan(sp * sp * 0.45) * 1.25 * give;
     bend += (sp > 1e-4 ? vec2(-wv.y, wv.x) / sp : vec2(0.0)) * sin(uTime * (5.0 + 5.0 * h2.y) + h1 * 6.28 + dot(root, vec2(23.0, 17.0))) * (0.03 + 0.07 * sp) * give;
     bend += normalize(lean + 1e-4) * press * 0.7;
-    float theta = clamp(length(bend), 0.0, 1.5);
-    vec2 D = theta > 1e-4 ? bend / theta : vec2(1.0, 0.0);
+    // Clamp the angle only. Dividing by the clamped angle stretches blades out of their
+    // bounding box in strong rotor wash.
+    float magnitude = length(bend);
+    float theta = min(magnitude, 1.5);
+    vec2 D = theta > 1e-4 ? bend / magnitude : vec2(1.0, 0.0);
     float t = position.y;
     float phi = theta * t;
     float th = max(theta, 1e-3);
@@ -167,10 +176,20 @@ export class Grass {
     this.nearCell = near.cell;
     this.nearN = near.n;
     this.blades = near.n * near.n + far.nx * far.nz * 2;
-    this._box = new THREE.Box3();
     this._frustum = new THREE.Frustum();
     this._m = new THREE.Matrix4();
-    this.gardenBox = new THREE.Box3(new THREE.Vector3(G.minX, G.groundY, G.minZ), new THREE.Vector3(G.maxX, G.groundY + 0.4, G.maxZ));
+    // This hook runs with the actual camera matrices, before Three uploads instance buffers.
+    // The hook camera and replay can see different parts of the same moving lawn window.
+    const previous = scene.onBeforeRender;
+    scene.onBeforeRender = (renderer, sc, camera, target) => {
+      previous.call(scene, renderer, sc, camera, target);
+      if (sc.overrideMaterial) return; // the geometry AO pass excludes grass
+      this._m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this._frustum.setFromProjectionMatrix(this._m);
+      this.near.select(this._frustum);
+      this.far.select(this._frustum);
+      if (this.world?.visible) this.world.select(this._frustum);
+    };
   }
 
   layer(nx, nz, cell, o, shadows) {
@@ -245,7 +264,6 @@ export class Grass {
       const n = this.worldN, c = this.worldCell;
       const bx = Math.floor(camera.position.x / c) - n / 2, bz = Math.floor(camera.position.z / c) - n / 2;
       this.world.material.userData.u.uWin.value.set(bx, bz, c, 0);
-      this.world.updateTiles();
       // Indoors (the kitchen and the house) the lawns are only seen through a window or two: no blades.
       const p = camera.position;
       this.world.visible = !((p.x > ROOM.minX && p.x < ROOM.maxX && p.z > ROOM.minZ && p.z < ROOM.maxZ && p.y < ROOM.ceilingY)
@@ -255,19 +273,9 @@ export class Grass {
     const nu = this.near.material.userData.u;
     const bx = Math.floor(centre.x / c) - n / 2, bz = Math.floor(centre.z / c) - n / 2;
     nu.uWin.value.set(bx, bz, c, 0);
-    this.near.updateTiles();
-    this.far.updateTiles();
     const half = n * c / 2;
     const cx = (bx + n / 2) * c, cz = (bz + n / 2) * c;
     this.far.material.userData.u.uOther.value.set(cx, cz, half, 0);
-    // Cull either layer when the camera can't see it.
-    this._m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this._frustum.setFromProjectionMatrix(this._m);
-    this._box.min.set(cx - half, GARDEN.groundY, cz - half);
-    this._box.max.set(cx + half, GARDEN.groundY + 0.4, cz + half);
-    const overlaps = this._box.intersectsBox(this.gardenBox);
-    this.near.visible = overlaps && this._frustum.intersectsBox(this._box);
-    this.far.visible = this._frustum.intersectsBox(this.gardenBox);
-    if (!overlaps) this.far.material.userData.u.uOther.value.z = 0;
+    // The far layer fades only under the near window, so it needs no separate overlap test.
   }
 }
