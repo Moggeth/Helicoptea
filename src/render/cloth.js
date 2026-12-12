@@ -91,8 +91,17 @@ export class TableCloth {
     }
 
     // Constraints: stretch (neighbours), shear (diagonals), bend (two apart, softer).
-    const cons = [];
-    const add = (a, b, k) => { const d = Math.hypot(this.rest[a * 3] - this.rest[b * 3], this.rest[a * 3 + 1] - this.rest[b * 3 + 1], this.rest[a * 3 + 2] - this.rest[b * 3 + 2]); cons.push(a, b, d, k); };
+    // Pins are permanent. Precompute offsets and the share of the correction for each endpoint
+    // once, preserving the solver's order and omitting constraints that cannot move either end.
+    const cons = [], offsets = [];
+    const add = (a, b, k) => {
+      const pa = this.pin[a], pb = this.pin[b];
+      if (pa && pb) return;
+      a *= 3; b *= 3;
+      const d = Math.hypot(this.rest[a] - this.rest[b], this.rest[a + 1] - this.rest[b + 1], this.rest[a + 2] - this.rest[b + 2]);
+      offsets.push(a, b);
+      cons.push(d, k, pa ? 0 : pb ? 1 : 0.5, pb ? 0 : pa ? 1 : 0.5);
+    };
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
       const k = j * NX + i;
       if (i + 1 < NX) add(k, k + 1, 1);
@@ -102,6 +111,7 @@ export class TableCloth {
       if (j + 2 < NZ) add(k, k + 2 * NX, 0.3);
     }
     this.cons = new Float32Array(cons);
+    this.offsets = new Uint32Array(offsets);
 
     // Mesh.
     const geo = new THREE.BufferGeometry();
@@ -203,8 +213,26 @@ export class TableCloth {
     if (f >= 1) R.set(P);
     else for (let i = 0; i < R.length; i++) R[i] = P0[i] + (P[i] - P0[i]) * f;
     this.posAttr.needsUpdate = true;
-    this.geo.computeVertexNormals();
-    this.nrm = this.geo.attributes.normal.array;
+    // Same area-weighted sums and triangle order as BufferGeometry.computeVertexNormals.
+    // The grid is always indexed and densely packed. Reuse its typed arrays on every draw.
+    const normal = this.geo.attributes.normal, N = normal.array, ix = this.geo.index.array;
+    N.fill(0);
+    for (let i = 0; i < ix.length; i += 3) {
+      const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3;
+      const cx = R[c] - R[b], cy = R[c + 1] - R[b + 1], cz = R[c + 2] - R[b + 2];
+      const ax = R[a] - R[b], ay = R[a + 1] - R[b + 1], az = R[a + 2] - R[b + 2];
+      const x = cy * az - cz * ay, y = cz * ax - cx * az, z = cx * ay - cy * ax;
+      N[a] += x; N[a + 1] += y; N[a + 2] += z;
+      N[b] += x; N[b + 1] += y; N[b + 2] += z;
+      N[c] += x; N[c + 1] += y; N[c + 2] += z;
+    }
+    for (let i = 0; i < N.length; i += 3) {
+      const x = N[i], y = N[i + 1], z = N[i + 2];
+      const s = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      N[i] *= s; N[i + 1] *= s; N[i + 2] *= s;
+    }
+    normal.needsUpdate = true;
+    this.nrm = N;
   }
 
   step(h, sim) {
@@ -267,19 +295,17 @@ export class TableCloth {
       P[i3] = nx; P[i3 + 1] = ny; P[i3 + 2] = nz;
     }
     // Constraints and collisions, a few rounds.
-    const C = this.cons, TT = this.tether;
+    const C = this.cons, TT = this.tether, offsets = this.offsets;
     for (let it = 0; it < this.iters; it++) {
       for (let c = 0; c < C.length; c += 4) {
-        const a = C[c] * 3, b = C[c + 1] * 3, rest = C[c + 2], stiff = C[c + 3];
+        const a = offsets[c >> 1], b = offsets[(c >> 1) + 1], rest = C[c], stiff = C[c + 1];
         const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2];
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
-        const pa = this.pin[C[c]], pb = this.pin[C[c + 1]];
-        if (pa && pb) continue;
         // Cloth barely stretches but bends and bunches freely (compression is let off lightly).
         let diff = (d - rest) / d;
         if (diff < 0) diff *= 0.3;
         diff *= stiff;
-        const wa = pa ? 0 : pb ? 1 : 0.5, wb = pb ? 0 : pa ? 1 : 0.5;
+        const wa = C[c + 2], wb = C[c + 3];
         P[a] += dx * diff * wa; P[a + 1] += dy * diff * wa; P[a + 2] += dz * diff * wa;
         P[b] -= dx * diff * wb; P[b + 1] -= dy * diff * wb; P[b + 2] -= dz * diff * wb;
       }
@@ -347,13 +373,13 @@ export class TableCloth {
       // The helicopter's belly and skids, and any bag, push the cloth aside.
       if (heli) {
         const r = heli.type === 'micro' || !heli.type ? 0.05 : 0.08;
-        const dx = x - heli.pos.x, dy = y - heli.pos.y, dz = z - heli.pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < r) { const s = r / (d || 1e-6); x = heli.pos.x + dx * s; y = heli.pos.y + dy * s; z = heli.pos.z + dz * s; }
+        const dx = x - heli.pos.x, dy = y - heli.pos.y, dz = z - heli.pos.z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < r * r) { const s = r / (Math.sqrt(d2) || 1e-6); x = heli.pos.x + dx * s; y = heli.pos.y + dy * s; z = heli.pos.z + dz * s; }
       }
       for (let q = 0; q < bags.length; q++) {
         const b = bags[q];
-        const dx = x - b.pos.x, dy = y - b.pos.y, dz = z - b.pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < 0.03) { const s = 0.03 / (d || 1e-6); x = b.pos.x + dx * s; y = b.pos.y + dy * s; z = b.pos.z + dz * s; }
+        const dx = x - b.pos.x, dy = y - b.pos.y, dz = z - b.pos.z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < 0.03 * 0.03) { const s = 0.03 / (Math.sqrt(d2) || 1e-6); x = b.pos.x + dx * s; y = b.pos.y + dy * s; z = b.pos.z + dz * s; }
       }
       P[i3] = x; P[i3 + 1] = y; P[i3 + 2] = z;
     }
