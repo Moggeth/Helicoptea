@@ -1,55 +1,121 @@
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// Collects static meshes and merges them by material (one draw call per material and shadow flag),
-// with a per-piece vertex colour so one material can carry many tints.
+// Stream pieces into typed arrays as they arrive. The builders reuse geometries and matrices, so
+// deferring transforms until build() would lose changes. Only the finished group needs a GPU geometry.
+function grow(array, size) {
+  const next = new array.constructor(size);
+  next.set(array);
+  return next;
+}
+
+class PackedGroup {
+  constructor(mat, cast, receive, rm) {
+    this.mat = mat;
+    this.cast = cast;
+    this.receive = receive;
+    this.n = this.count = 0;
+    this.positions = new Float32Array(0);
+    this.uv = new Float32Array(0);
+    this.normals = new Int8Array(0);
+    this.colors = new Uint16Array(0);
+    this.rm = rm ? new Uint8Array(0) : null;
+    this.indices = new Uint32Array(0);
+  }
+
+  reserve(n, count) {
+    if (n * 3 > this.positions.length) {
+      const capacity = Math.max(64, n, Math.ceil(this.positions.length / 2)); // 1.5x vertices
+      this.positions = grow(this.positions, capacity * 3);
+      this.uv = grow(this.uv, capacity * 2);
+      this.normals = grow(this.normals, capacity * 3);
+      this.colors = grow(this.colors, capacity * 3);
+      if (this.rm) this.rm = grow(this.rm, capacity * 2);
+    }
+    if (count > this.indices.length) {
+      this.indices = grow(this.indices, Math.max(96, count, Math.ceil(this.indices.length * 1.5)));
+    }
+  }
+
+  geometry() {
+    const g = new THREE.BufferGeometry(), n = this.n;
+    // Trim spare capacity so long-lived meshes retain only what they draw.
+    g.setAttribute('position', new THREE.BufferAttribute(this.positions.slice(0, n * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.normals.slice(0, n * 3), 3, true));
+    g.setAttribute('uv', new THREE.BufferAttribute(this.uv.slice(0, n * 2), 2));
+    g.setAttribute('color', new THREE.BufferAttribute(this.colors.slice(0, n * 3), 3, true));
+    if (this.rm) g.setAttribute('rm', new THREE.BufferAttribute(this.rm.slice(0, n * 2), 2, true));
+    const index = this.indices.subarray(0, this.count);
+    // 0xffff is reserved for primitive restart on WebGL2.
+    g.setIndex(new THREE.BufferAttribute(n > 65535 ? index.slice() : new Uint16Array(index), 1));
+    return g;
+  }
+}
+
+const normalMatrix = new THREE.Matrix3(), v = new THREE.Vector3(), tint = new THREE.Color();
+// Match applying the normal matrix to a float32 buffer before quantization.
+const pack = x => Math.round(Math.max(-1, Math.min(1, Math.fround(x))) * 127);
+
 export class Batcher {
   constructor() { this.groups = new Map(); }
 
-  // rm: [roughness, metalness] per piece, for materials that read them from the vertices (see
-  // src/render/world/index.js); every piece in such a group must pass it.
   add(geo, mat, matrix, color = 0xffffff, { cast = true, receive = true, rm = null } = {}) {
-    // Kept indexed (shared vertices: a sphere or tube has a quarter of the vertices that way); pieces without
-    // an index get a plain one so every piece merges alike.
-    // (Copies of just the attributes kept, rather than a clone of everything trimmed afterwards: thousands of
-    // pieces go through here while the world loads.)
-    const g = new THREE.BufferGeometry();
-    for (const k of ['position', 'normal', 'uv']) if (geo.attributes[k]) g.setAttribute(k, geo.attributes[k].clone());
-    const count = g.attributes.position.count;
-    if (geo.index) g.setIndex(geo.index.clone());
-    else { const ix = new (count - 1 > 65535 ? Uint32Array : Uint16Array)(count); for (let i = 0; i < count; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
-    if (matrix) g.applyMatrix4(matrix);
-    if (globalThis.__pieceAudit) auditPiece(g, mat);
-    if (rm) {
-      const a = new Uint8Array(g.attributes.position.count * 2);
-      for (let i = 0; i < a.length; i += 2) { a[i] = Math.round(rm[0] * 255); a[i + 1] = Math.round(rm[1] * 255); }
-      g.setAttribute('rm', new THREE.BufferAttribute(a, 2, true));
+    const key = `${mat.uuid}|${+cast}${+receive}${rm ? 1 : 0}`;
+    let group = this.groups.get(key);
+    if (!group) {
+      group = new PackedGroup(mat, cast, receive, rm);
+      this.groups.set(key, group);
     }
-    const n = g.attributes.position.count;
-    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
-    if (!g.attributes.normal) g.computeVertexNormals();
-    // Tint as normalised shorts (linear colour needs more than a byte in the darks) and normals as bytes:
-    // less than half the memory of floats, which phones need.
-    // A piece may carry a per-vertex 'shade' (baked occlusion and wear, see chairs.js) that scales its tint.
-    const c = new THREE.Color(color), sh = geo.attributes.shade;
-    const col = new Uint16Array(n * 3), cr = Math.round(c.r * 65535), cg = Math.round(c.g * 65535), cb = Math.round(c.b * 65535);
-    if (sh) for (let i = 0; i < n; i++) { const k = sh.getX(i); col[i * 3] = Math.min(65535, cr * k); col[i * 3 + 1] = Math.min(65535, cg * k); col[i * 3 + 2] = Math.min(65535, cb * k); }
-    else for (let i = 0; i < n; i++) { col[i * 3] = cr; col[i * 3 + 1] = cg; col[i * 3 + 2] = cb; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
-    const nf = g.attributes.normal.array, ni = new Int8Array(nf.length);
-    for (let i = 0; i < nf.length; i++) ni[i] = Math.round(Math.max(-1, Math.min(1, nf[i])) * 127);
-    g.setAttribute('normal', new THREE.BufferAttribute(ni, 3, true));
-    const key = `${mat.uuid}|${cast ? 1 : 0}${receive ? 1 : 0}`;
-    if (!this.groups.has(key)) this.groups.set(key, { mat, cast, receive, list: [] });
-    this.groups.get(key).list.push(g);
+    const { position, normal, uv, shade } = geo.attributes;
+    const base = group.n, n = position.count, count = geo.index ? geo.index.count : n;
+    group.reserve(base + n, group.count + count);
+    const { positions, normals, colors, indices } = group;
+    for (let i = 0; i < count; i++) indices[group.count + i] = base + (geo.index ? geo.index.getX(i) : i);
+    group.n += n;
+    group.count += count;
+
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(position, i);
+      if (matrix) v.applyMatrix4(matrix);
+      v.toArray(positions, (base + i) * 3);
+      if (uv) {
+        group.uv[(base + i) * 2] = uv.getX(i);
+        group.uv[(base + i) * 2 + 1] = uv.getY(i);
+      }
+    }
+    let source = normal;
+    if (!normal || globalThis.__pieceAudit) {
+      const piece = new THREE.BufferGeometry();
+      piece.setAttribute('position', new THREE.BufferAttribute(positions.subarray(base * 3, group.n * 3), 3));
+      if (geo.index) piece.setIndex(geo.index);
+      if (globalThis.__pieceAudit) auditPiece(piece, mat);
+      if (!normal) { piece.computeVertexNormals(); source = piece.attributes.normal; }
+    }
+    if (matrix && normal) normalMatrix.getNormalMatrix(matrix);
+    tint.set(color);
+    const r = Math.round(tint.r * 65535), g = Math.round(tint.g * 65535), b = Math.round(tint.b * 65535);
+    const rough = rm && Math.round(rm[0] * 255), metal = rm && Math.round(rm[1] * 255);
+    for (let i = 0; i < n; i++) {
+      const j = base + i, k = j * 3;
+      v.fromBufferAttribute(source, i);
+      if (matrix && normal) v.applyNormalMatrix(normalMatrix);
+      normals[k] = pack(v.x); normals[k + 1] = pack(v.y); normals[k + 2] = pack(v.z);
+      if (shade) {
+        const s = shade.getX(i);
+        colors[k] = Math.min(65535, r * s); colors[k + 1] = Math.min(65535, g * s); colors[k + 2] = Math.min(65535, b * s);
+      } else {
+        colors[k] = r; colors[k + 1] = g; colors[k + 2] = b;
+      }
+      if (rm) { group.rm[j * 2] = rough; group.rm[j * 2 + 1] = metal; }
+    }
     return this;
   }
 
   build(parent) {
     const out = [];
-    for (const { mat, cast, receive, list } of this.groups.values()) {
-      const merged = mergeGeometries(list, false);
-      for (const g of list) g.dispose();
+    for (const group of this.groups.values()) {
+      const { mat, cast, receive } = group;
+      const merged = group.geometry();
       // A copy with vertex colours on, so a material shared with unmerged meshes is left alone.
       const vc = mat.vertexColors ? mat : Object.assign(mat.clone(), { vertexColors: true, onBeforeCompile: mat.onBeforeCompile });
       const m = new THREE.Mesh(merged, vc);
