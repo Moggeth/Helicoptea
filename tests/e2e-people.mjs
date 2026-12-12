@@ -23,6 +23,18 @@ const logs = [];
 page.on('console', (m) => { if (m.type() === 'error') logs.push(`[error] ${m.text()}`); });
 page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
 const H = (fn, arg) => page.evaluate(fn, arg);
+// Keep the same play intervals even when a software GPU hits the physics catch-up
+// cap. Agnes needs 1.4 simulated seconds of hovering before she offers her cup.
+// Keep a wall-time guard against stalls and check each reaction separately.
+async function playFor(ms, stopAtCrash = false) {
+  const end = await H(ms => {
+    const game = window.__helicoptea;
+    return game.sim.time + ms / 1000 * game.worldSpeed;
+  }, ms);
+  await page.waitForFunction(({ end, stopAtCrash }) =>
+    window.__helicoptea.sim.time >= end || (stopAtCrash && window.__said.some(e => e.type === 'crash')),
+  { end, stopAtCrash }, { timeout: 120000 });
+}
 const shot = (name) => page.screenshot({ path: `${outDir}/${name}.png` });
 
 try {
@@ -67,7 +79,7 @@ try {
     const P = window.__pilot; P.on = true; P.ap.target.set(x, y, z); P.ap.maxSpeed = 0.15;
   }, hover);
   const progs0 = await H(() => window.__helicoptea.renderer.info.programs.length);
-  await sleep(3500);
+  await playFor(3500);
   const watch = await H(() => {
     const p = window.__helicoptea.sim.people.list[0], h = window.__helicoptea.sim.heli;
     const hp = p.local(h.pos, h.pos.clone()), n = p.poser.j.neck;
@@ -83,14 +95,14 @@ try {
 
   // ---------------------------------------------------------------- the tea
   await H(() => { const s = window.__helicoptea.sim, p = s.people.list[0]; s.cups[p.cupIndex].brew = 0.55; });
-  await sleep(1400);
+  await playFor(1400);
   const pleased = await H(() => { const p = window.__helicoptea.sim.people.list[0]; return { tea: p.tea, smile: p.P.mouth[1], said: window.__said.filter((e) => e.type === 'personSay').map((e) => e.word) }; });
   check('a proper brew pleases Agnes, and she says so', pleased.tea === 'pleased' && pleased.said.includes('mm'), JSON.stringify(pleased));
   await shot('agnes-pleased');
-  await sleep(2500);
+  await playFor(2500);
   check('she keeps smiling at it', await H(() => window.__helicoptea.sim.people.list[0].P.mouth[1] === 1));
   await H(() => { const s = window.__helicoptea.sim, p = s.people.list[0]; s.cups[p.cupIndex].brew = 0.95; });
-  await sleep(700);
+  await playFor(700);
   const stewed = await H(() => { const p = window.__helicoptea.sim.people.list[0]; return { tea: p.tea, said: window.__said.filter((e) => e.type === 'personSay').map((e) => e.word) }; });
   check('stewed past her liking, she is not pleased', stewed.tea === 'stewed' && stewed.said.includes('hmm'), JSON.stringify(stewed));
   check('no shader was built while watching and reacting', (await H(() => window.__helicoptea.renderer.info.programs.length)) === progs0);
@@ -103,9 +115,9 @@ try {
     s.heli.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); s.heli.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     const P = window.__pilot; P.ap.target.set(x - 0.6, y, z); P.ap.maxSpeed = 0.25;
   }, [ag.head[0], ag.head[1] - 0.03, ag.head[2]]);
-  await sleep(1500);
+  await playFor(1500);
   await H(([x, y, z]) => { window.__pilot.ap.target.set(x, y, z); }, [ag.head[0], ag.head[1] - 0.03, ag.head[2]]);
-  await page.waitForFunction(() => window.__said.some((e) => e.type === 'crash'), null, { timeout: 15000 }).catch(() => {});
+  await playFor(15000, true);
   await sleep(600);
   const hit = await H(() => {
     const p = window.__helicoptea.sim.people.list[0];
