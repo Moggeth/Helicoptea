@@ -22,7 +22,7 @@ function targetBytes(rt) {
   const color = rt.width * rt.height * 4 * (BYTES[rt.texture.type] || 1);
   const depth = rt.depthBuffer ? rt.width * rt.height * 4 : 0;
   // A multisampled target keeps a resolved copy beside its samples.
-  return rt.samples > 0 ? (color + depth) * rt.samples + color : color + depth;
+  return rt.samples > 0 ? (color + depth) * rt.samples + color + (rt.depthTexture ? depth : 0) : color + depth;
 }
 
 export function gpuEstimate(renderer, scenes, targets = []) {

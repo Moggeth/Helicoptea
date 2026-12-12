@@ -126,6 +126,7 @@ quality.fallback = !PRESETS[qualitySetting] && autoPreset !== PRESETS[autoTier];
 quality.phone = params.get('phone') === '1' || (IS_TOUCH && params.get('phone') !== '0');
 if (quality.phone) quality.shadows = 0;
 const applyAoParam = () => {
+  quality.depthAO = params.get('depthAO') !== '0';
   if (params.get('ao') === '0') quality.ao = false;
   if (params.get('ao') === '1') quality.ao = true;
 };
@@ -845,7 +846,7 @@ async function boot() {
   $('start-hint').classList.remove('hidden');
   $('load-status').textContent = `Loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
   console.info(`[Helicoptea] ready in ${(performance.now() - t0).toFixed(0)} ms | quality ${quality.name} (${quality.setting}${quality.software ? ', software renderer' : ''}) | dpr ${dpr.toFixed(2)} | ${debug.gpuName()} | Rapier ${RAPIER.version ? RAPIER.version() : ''}`);
-  const gpuBudget = () => gpuEstimate(renderer, [scene, cockpit.scene], [post.target, post.ao?.gtaoRenderTarget, post.ao?.pdRenderTarget, post.ao?.normalRenderTarget, loadCam.rt]);
+  const gpuBudget = () => gpuEstimate(renderer, [scene, cockpit.scene], [post.target, post.ao?.gtaoRenderTarget, post.ao?.pdRenderTarget, post.depthAO ? null : post.ao?.normalRenderTarget, loadCam.rt]);
   const gpu = gpuBudget();
   console.info(`[Helicoptea] GPU memory ~${gpu.totalMB} MB (textures ${gpu.texturesMB}, shadows ${gpu.shadowsMB}, targets ${gpu.targetsMB}, screen ${gpu.screenMB}) | ${gpu.programs} programs${quality.fallback ? ' | lighter graphics after an earlier crash' : ''}`);
   if (IS_TOUCH && gpu.overBudget) console.warn(`[Helicoptea] over the phone GPU budget: ~${gpu.totalMB} of ${gpu.budgetMB} MB`);

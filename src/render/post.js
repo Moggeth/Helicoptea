@@ -2,12 +2,45 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 
+// Use the resolved depth of the colour pass instead of drawing hundreds of meshes a second time.
+// GTAO already reconstructs a normal from the nearest continuous depth slope in each axis. Save it
+// beside the scalar AO in the same half-float texel so the 16-tap denoiser never repeats that work.
+// Keep the geometry path available for comparisons and if Three changes its shader contracts.
+function reuseDepth(ao, target) {
+  const gtao = ao.gtaoMaterial, pd = ao.pdMaterial;
+  const source = pd.fragmentShader;
+  if (!gtao.fragmentShader.includes('gl_FragColor = FRAGMENT_OUTPUT') ||
+      !gtao.fragmentShader.includes('vec3 viewNormal = getViewNormal(vUv)') ||
+      !source.includes('unpackRGBToNormal(textureLod(tNormal, uv, 0.).rgb)') ||
+      !source.includes('sampleTexel.rgb') || !source.includes('texel.rgb')) return false;
+
+  target.depthTexture = new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType);
+  ao.setGBuffer(target.depthTexture);
+  // On a one-pixel silhouette neither neighbour may belong to this surface. A slope spanning
+  // foreground and background looks edge-on and leaves a black outline. Fade unreliable normals
+  // towards the camera there. Clamp roundoff before GTAO's acos/sqrt at grazing angles.
+  gtao.fragmentShader = gtao.fragmentShader
+    .replace('vec3 viewNormal = getViewNormal(vUv);', `
+      vec3 viewNormal = getViewNormal(vUv);
+      vec3 toEye = normalize(-viewPos);
+      viewNormal = normalize(mix(toEye, viewNormal, smoothstep(0.02, 0.22, dot(viewNormal, toEye))));
+    `)
+    .replace('vec2 sinHorizons =', 'cosHorizons = clamp(cosHorizons, -1., 1.); vec2 sinHorizons =');
+  gtao.defines.FRAGMENT_OUTPUT = 'vec4(ao, packNormalToRGB(viewNormal))';
+  pd.defines.NORMAL_VECTOR_TYPE = 1;
+  pd.fragmentShader = source
+    .replace('textureLod(tNormal, uv, 0.).rgb', 'textureLod(tDiffuse, uv, 0.).gba')
+    .replaceAll('texel.rgb', 'texel.rrr')
+    .replaceAll('sampleTexel.rgb', 'sampleTexel.rrr');
+  return true;
+}
+
 // Ground-truth ambient occlusion (GTAO) tuned for a centimetre-scale world: contact darkening where
 // cups, the teapot, the tea bags and the helicopter's skids meet the table. Optional per quality tier.
 //
 // The chain is kept short because at 4K every full-screen pass costs about a millisecond:
 //   1. the scene into a multisampled half-float target,
-//   2. normals, AO and denoise at no more than quality.aoMaxHeight lines,
+//   2. AO and denoise at no more than quality.aoMaxHeight lines,
 //   3. one pass to the screen that applies the AO, tone maps and converts to sRGB.
 // (The stock EffectComposer chain copied the frame, blended the AO in a second pass and tone mapped in a
 // third, all into multisampled 4K targets.)
@@ -58,6 +91,11 @@ export class Post {
     ao.output = GTAOPass.OUTPUT.Off; // compute the denoised AO only; the output pass below applies it
     ao.updateGtaoMaterial({ radius: 0.12, distanceExponent: 1.3, thickness: 0.06, scale: 1.9, samples: quality.aoSamples || 16, distanceFallOff: 1.0, screenSpaceRadius: false });
     ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1.5, rings: 2, samples: 16 });
+    ao.gtaoRenderTarget.depthBuffer = ao.pdRenderTarget.depthBuffer = false;
+    this.depthAO = quality.depthAO !== false && reuseDepth(ao, this.target);
+    this.ao = ao;
+    this.output = new FullScreenQuad(this.outputMaterial());
+    if (this.depthAO) return;
     // Transparent and effect-only objects (tea, rotor blur, particles, decals, glass, points, lines) must not
     // occlude. The list of them is gathered by walking the scene a few times a second rather than twice
     // every frame (the stock pass walks it and fills a Map per frame).
@@ -76,8 +114,6 @@ export class Post {
       for (let i = 0; i < hidden.length; i++) { wasVisible[i] = hidden[i].visible; hidden[i].visible = false; }
     };
     ao.restoreVisibility = () => { for (let i = 0; i < hidden.length; i++) hidden[i].visible = wasVisible[i]; };
-    this.ao = ao;
-    this.output = new FullScreenQuad(this.outputMaterial());
   }
 
   outputMaterial() {
