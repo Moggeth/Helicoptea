@@ -5,9 +5,8 @@ import * as THREE from 'three';
 // Most of the ~250 shadow casters in the house and garden never move, but three.js redraws every one of
 // them into the shadow map each frame. This keeps a copy of the shadow map with only the still casters in
 // it, and each frame starts the shadow map from that copy (a framebuffer blit of colour and depth) and
-// draws just the casters that move. The copy is redrawn when the light's shadow camera moves (the garden's
-// follow is snapped to texels, so that is a step now and then) or when a caster thought to be still moves,
-// appears or disappears.
+// draws just the casters that move. During flight the light can move every frame. Draw the whole map
+// directly then, and populate the cache only once the light has held the same view for two frames.
 //
 // A caster counts as moving once its world matrix, its vertex positions, its instance matrices or its
 // visibility change; it stays in the moving set for a while (so a cup knocked over doesn't rebuild the
@@ -28,8 +27,8 @@ export class ShadowCache {
     this.cache = null;          // WebGLRenderTarget copy of the static-only shadow map
     this.valid = false;
     this.frame = 0;
-    this.stats = { rebuilds: 0, statics: 0, movers: 0 };
-    this._blit = false;
+    this.stats = { rebuilds: 0, statics: 0, movers: 0, movingFrames: 0, copies: 0 };
+    this.startMap = 'clear';
     // Casters that can draw into the shadow map (a mesh whose material is switched off never does).
     this.collect = (o) => {
       if (!(o.isMesh || o.isLine || o.isPoints) || !o.castShadow) return;
@@ -43,7 +42,13 @@ export class ShadowCache {
     // Shadow maps are cleared with renderer.clear() right after binding them: for the sun, when the cache
     // is ready, start from the cached static shadows instead.
     renderer.clear = (...a) => {
-      if (this._blit && renderer.getRenderTarget() === this.light.shadow.map) { this._blit = false; this.copy(this.cache, this.light.shadow.map); return; }
+      if (this.startMap !== 'clear' && renderer.getRenderTarget() === this.light.shadow.map) {
+        const restore = this.startMap === 'restore';
+        this.startMap = 'clear';
+        // Immediately after a rebuild the bound map already contains the static pass.
+        if (restore) this.copy(this.cache, this.light.shadow.map);
+        return;
+      }
       origClear(...a);
     };
     sm.render = (lights, sc, camera) => {
@@ -110,23 +115,28 @@ export class ShadowCache {
     // target; do the same here first so a moved light invalidates the cache this frame.
     light.updateMatrixWorld(); light.target.updateMatrixWorld();
     light.shadow.updateMatrices(light);
-    const dirty = this.classify() || this.cameraMoved();
+    const dirty = this.classify(), moved = this.cameraMoved();
     const vis = this.visible;
     let statics = 0;
     for (let i = 0; i < vis.length; i++) if (vis[i].__shadowTrack.still >= STILL_FRAMES) statics++;
     this.stats.statics = statics; this.stats.movers = vis.length - statics;
-    if (statics < 8) { origRender(lights, scene, camera); return; } // nothing worth caching yet
+    if (moved || statics < 8) {
+      if (moved) this.stats.movingFrames++;
+      this.valid = false;
+      origRender(lights, scene, camera);
+      return;
+    }
     // Switch one set off for a pass and back on after (only those we switched, so a caster the game itself
     // turned off between walks of the scene stays off).
     const off = this.off;
     const hide = (still) => { off.length = 0; for (let i = 0; i < vis.length; i++) { const o = vis[i]; if (o.castShadow && (o.__shadowTrack.still >= STILL_FRAMES) === still) { o.castShadow = false; off.push(o); } } };
     const show = () => { for (let i = 0; i < off.length; i++) off[i].castShadow = true; off.length = 0; };
     const map = () => light.shadow.map;
-    if (dirty || !this.valid || !map()) {
+    const rebuild = dirty || !this.valid || !map();
+    if (rebuild) {
       // Static casters only, for the sun alone, then keep a copy.
       hide(false);
-      origRender([light], scene, camera);
-      show();
+      try { origRender([light], scene, camera); } finally { show(); }
       const m = map();
       if (!this.cache || this.cache.width !== m.width || this.cache.height !== m.height) {
         if (this.cache) this.cache.dispose();
@@ -139,14 +149,16 @@ export class ShadowCache {
     // This frame: the cached static shadows, plus the movers drawn over them.
     this.renderer.shadowMap.needsUpdate = true; // the rebuild above consumed it
     hide(true);
-    this._blit = true;
-    origRender(lights, scene, camera);
-    this._blit = false;
-    show();
+    this.startMap = rebuild ? 'preserve' : 'restore';
+    try { origRender(lights, scene, camera); } finally {
+      this.startMap = 'clear';
+      show();
+    }
   }
 
   // Colour and depth, framebuffer to framebuffer.
   copy(from, to) {
+    this.stats.copies++;
     const r = this.renderer, gl = r.getContext();
     const prev = r.getRenderTarget();
     r.setRenderTarget(to);   // makes sure both framebuffers exist
