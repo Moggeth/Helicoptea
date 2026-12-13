@@ -58,8 +58,8 @@ export function hapticForEvent(h, e) {
   switch (e.type) {
     case 'liftoff': return h.tap(14, { gap: 250 });
     case 'touchdown': return h.tap(Math.min(45, 14 + e.speed * 60), { gap: 200 });
-    case 'attach': return h.tap(18, { force: true });
-    case 'release': return h.tap(10, { force: true });
+    case 'sugarGrab': case 'attach': return h.tap(18, { force: true });
+    case 'sugarSplash': case 'sugarDrop': case 'release': return h.tap(10, { force: true });
     case 'bump': return h.tap(Math.min(50, 20 + e.dv * 25), { gap: 120 });
     case 'snatch': return h.tap(Math.min(30, 10 + e.speed * 30), { gap: 150 });
     case 'rotorTick': return e.harmless ? false : h.tap(16, { gap: 120 });

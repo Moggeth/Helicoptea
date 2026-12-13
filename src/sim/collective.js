@@ -1,6 +1,6 @@
 import { CFG } from '../config.js';
 
-// Flight Assist off: how the lift stick sets the collective. Shared by all three aircraft.
+// Flight Assist off: how the lift stick sets the collective. Shared by all aircraft.
 //
 // 'spring' (default): the stick *is* the collective lever, and it springs back. Centred gives a little less
 //   lift than the aircraft weighs, so it settles gently; holding it up climbs, harder the further you push;
@@ -21,7 +21,7 @@ export function collectiveMode() { return CFG.collective.mode === 'hold' ? 'hold
 // Mass hanging on the aircraft's hooks (bags, the milk bucket). No allocation: this runs every physics step.
 export function hookedMass(sim) {
   if (!sim || !sim.bags) return 0;
-  let m = 0;
+  let m = sim.sugar?.mass || 0;
   for (const b of sim.bags) if (b.attach && b.attach.kind === 'heli') m += b.mass;
   const k = sim.milk && sim.milk.bucket;
   if (k && k.attach && k.attach.kind === 'heli') m += k.mass;

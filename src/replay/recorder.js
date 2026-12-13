@@ -187,7 +187,7 @@ export class FlightRecorder {
       r[CH.cmdPitch] = (h.cmdPitch || 0) * D; r[CH.cmdRoll] = (h.cmdRoll || 0) * D;
       if (h.mix) { r[CH['mix.pitch']] = h.mix.pitch; r[CH['mix.roll']] = h.mix.roll; r[CH['mix.yaw']] = h.mix.yaw; }
       r[CH.rotorPhase] = h.rotorPhase || 0;
-      r[CH.rotorPhase2] = h.type === 'chinook' ? h.phaseOf(1) : 0;
+      r[CH.rotorPhase2] = h.type === 'chinook' || h.type === 'kmax' ? h.phaseOf(1) : 0;
       r[CH.tailPhase] = h.tailPhase || 0;
       if (h.tilt) { r[CH.tilt0] = h.tilt[0] || 0; r[CH.tilt1] = h.tilt[1] || 0; }
       r[CH.load] = h.load || 0;
@@ -199,9 +199,9 @@ export class FlightRecorder {
         r[CH.hoseLength] = h.hose.length; r[CH.intakeDepth] = h.hose.submerged ? h.hose.depth : 0;
       }
     }
-    let loadMass = 0, wet = 0, imm = 0;
+    let loadMass = sim.sugar.mass, wet = 0, imm = 0;
     for (const b of cargo) { loadMass += b.mass; imm = Math.max(imm, b.immersion || 0); if (b !== sim.milk.bucket) wet = Math.max(wet, b.wetness || 0); }
-    r[CH.loadMass] = loadMass; r[CH.nCarried] = cargo.length; r[CH.wetness] = wet; r[CH.immersion] = Math.min(1, imm);
+    r[CH.loadMass] = loadMass; r[CH.nCarried] = cargo.length + Number(!!sim.sugar.held); r[CH.wetness] = wet; r[CH.immersion] = Math.min(1, imm);
     if (h) r[CH.tw] = h.thrust / ((h.def.mass + loadMass) * CFG.physics.gravity);
     const bk = sim.milk.bucket;
     r[CH.bucketFill] = bk ? bk.fill : 0;
@@ -241,9 +241,28 @@ export class FlightRecorder {
       v[0] = t.x; v[1] = t.y; v[2] = t.z; v[3] = q.x; v[4] = q.y; v[5] = q.z; v[6] = q.w;
       this.track(i, `debris:${d.id}`, 'debris', { part: d.part.name, aircraft: this.wreckAircraft.get(d.wreckId) || f.aircraft, wreckId: d.wreckId }, v, seenNow);
     }
+    const sugar = sim.sugar;
+    if (sugar.active) {
+      const v = this.bufs.tongs;
+      sugar.tip.toArray(v);
+      v[3] = sugar.grip;
+      const q = (sugar.held || sugar.candidate())?.track.currQ;
+      if (q) q.toArray(v, 4);
+      v[8] = q ? 1 : 0;
+      this.track(i, 'tongs', 'tongs', null, v, seenNow);
+    }
     const P = sim.props;
     if (P) {
-      for (const it of P.items) this.trackBody(i, `prop:${it.def.id}`, it.body, seenNow);
+      for (const it of P.items) {
+        const id = 'prop:' + it.def.id;
+        if (it.melt == null) this.trackBody(i, id, it.body, seenNow);
+        else {
+          const v = this.bufs.sugar;
+          rigid(v, it.track.currP, it.track.currQ);
+          v[7] = it.melt;
+          this.track(i, id, 'sugar', null, v, seenNow);
+        }
+      }
       this.trackBody(i, 'prop:lamp', P.lamp.body, seenNow);
       this.trackBody(i, 'prop:mobile', P.mobile.body, seenNow);
       if (sim.extras) for (const r of sim.extras.recorded()) this.trackBody(i, `prop:${r.id}`, r.body, seenNow);

@@ -3,6 +3,7 @@ import { CFG } from '../config.js';
 import { Sim } from '../sim/sim.js';
 import { Autopilot } from '../sim/autopilot.js';
 import { buildRealisticHelicopter } from '../render/heliModel.js';
+import { buildKmax } from '../render/kmaxModel.js';
 import { buildChinook } from '../render/chinookModel.js';
 import { buildSkycrane } from '../render/skycraneModel.js';
 import { KNOB, knobDefault } from './knobs.js';
@@ -52,7 +53,7 @@ class Pilot {
   constructor(sim, y0) { this.sim = sim; this.y0 = y0; }
   assistDef() {
     const a = this.sim.aircraft;
-    return a === 'chinook' ? CFG.chinook.assist : a === 'skycrane' ? CFG.skycrane.assist : CFG.assist;
+    return CFG[a]?.assist || CFG.assist;
   }
   att() {
     const h = this.sim.heli;
@@ -64,7 +65,7 @@ class Pilot {
   }
   def() {
     const a = this.sim.aircraft;
-    return a === 'chinook' ? CFG.chinook : a === 'skycrane' ? CFG.skycrane : CFG.heli;
+    return CFG[a] || CFG.heli;
   }
   // With the assist off the altitude hold picks the collective it wants (hover plus a climb or sink). The
   // sprung lift stick sets it directly; in hold mode the stick moves it at a limited rate, so it steers toward it.
@@ -231,7 +232,7 @@ class Side {
     const rotors = U.rotors || (U.rotor ? [U.rotor] : []);
     rotors.forEach((r, i) => {
       r.rotation.y = h.phaseOf ? h.phaseOf(i) : h.rotorPhase;
-      if (r.userData.disc) r.userData.disc.material.uniforms.uOpacity.value = 0.9;
+      if (r.userData.disc?.material.uniforms?.uOpacity) r.userData.disc.material.uniforms.uOpacity.value = 0.9;
     });
     if (U.tailRotor) U.tailRotor.rotation.x = h.tailPhase || 0;
     // trail (last four seconds)
@@ -296,6 +297,7 @@ export class PreviewRig {
   }
 
   makeModel(aircraft) {
+    if (aircraft === 'kmax') return buildKmax();
     if (aircraft === 'chinook') return buildChinook();
     if (aircraft === 'skycrane') return buildSkycrane();
     return buildRealisticHelicopter({ name: 'medium' });

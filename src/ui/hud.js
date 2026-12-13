@@ -455,7 +455,9 @@ export class Hud {
       const col = milkyTea(c.cup.brew, c.cup.milk || 0);
       el.querySelector('.dot').style.background = `rgb(${col.r * 255 | 0},${col.g * 255 | 0},${col.b * 255 | 0})`;
       const m = c.cup.milk || 0;
-      el.querySelector('.nm').textContent = brewName(c.cup.brew) + (m > 0.2 ? ', very milky' : m > 0.07 ? ', milky' : m > 0.015 ? ', splash of milk' : '');
+      const sugar = c.cup.sugar || 0;
+      const sweet = sugar ? ` · ${Number(sugar.toFixed(1))} sugar${sugar > 1.01 ? 's' : ''}` : '';
+      el.querySelector('.nm').textContent = brewName(c.cup.brew) + (m > 0.2 ? ', very milky' : m > 0.07 ? ', milky' : m > 0.015 ? ', splash of milk' : '') + sweet;
     });
   }
 
@@ -480,7 +482,7 @@ export class Hud {
     const radio = (act, id, nm, on, title) => `<button class="secondary${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-act="${act}" data-id="${id}"${title ? ` title="${title}"` : ''}>${nm}</button>`;
     const pages = {
       flight: [
-        seg('Aircraft', 'Aircraft', 'radiogroup', [['micro', 'Micro heli'], ['chinook', 'Chinook'], ['skycrane', 'Skycrane']].map(([id, nm]) => radio('aircraft', id, `${AIRCRAFT_ICONS[id]}<span>${nm}</span>`, opts.aircraft === id)).join('')),
+        seg('Aircraft', 'Aircraft', 'radiogroup', [['micro', 'Micro heli'], ['chinook', 'Chinook'], ['skycrane', 'Skycrane'], ['kmax', 'K-MAX']].map(([id, nm]) => radio('aircraft', id, `${AIRCRAFT_ICONS[id]}<span>${nm}</span>`, opts.aircraft === id)).join('')),
         opts.lesson ? '' : go('Guided first flight', 'tutorial', 'Start'),
         go('Tips', 'resethints', 'Show again'),
         slider('World weight', `min="0" max="1" step="0.05" value="${opts.weight ?? 0.75}" data-setting="weight" aria-label="World weight"`, 'light', 'heavy'),
@@ -631,7 +633,7 @@ export class Hud {
     };
     return [['Left thumb', stick('left')], ['Right thumb', stick('right')],
       ['', 'Put a thumb down anywhere in its half of the screen: that spot is the centre. Slide past the rim and the centre follows you. Pick another layout or stick size in Pause.'],
-      ['<kbd>Hook</kbd>', 'Hook / release (glows when a loop is in reach)'], ['<kbd>Pour</kbd> (hold)', 'Pour milk (appears while you carry the bucket); double-tap latches it open'], ['<kbd>Dunk</kbd> (hold)', 'Let the biscuit line down; let go and it reels back in (appears while the Chinook carries a biscuit)'], ['<kbd>Doors</kbd> (hold)', 'Skycrane belly doors, opening wider as you hold; double-tap = salvo'], ['<kbd>Pump</kbd> (hold)', 'Skycrane pump; double-tap = auto-fill'], ['<kbd>Hose ▲</kbd> <kbd>Hose ▼</kbd>', 'Reel the snorkel in / out'],
+      ['<kbd>Hook</kbd>', 'Hook / release. On the K-MAX, tap Grab near sugar, then Drop over a cup.'], ['<kbd>Pour</kbd> (hold)', 'Pour milk (appears while you carry the bucket); double-tap latches it open'], ['<kbd>Dunk</kbd> (hold)', 'Let the biscuit line down; let go and it reels back in (appears while the Chinook carries a biscuit)'], ['<kbd>Doors</kbd> (hold)', 'Skycrane belly doors, opening wider as you hold; double-tap = salvo'], ['<kbd>Pump</kbd> (hold)', 'Skycrane pump; double-tap = auto-fill'], ['<kbd>Hose ▲</kbd> <kbd>Hose ▼</kbd>', 'Reel the snorkel in / out'],
       ['<kbd>GoPro</kbd> (hold)', 'Bolted camera looking straight down'], ['Assist switch (top left)', 'Flight Assist on / off'], ['Camera icon (top right)', 'Next camera'], ['Drag the open screen', 'Look around (springs back when you let go)'], ['Double-tap the open screen', 'Look ahead again'], ['↻ (top right)', 'Restart flight'], ['‖ (top right)', 'Pause: sticks, sound, aircraft, cameras, mark a moment']];
   }
 

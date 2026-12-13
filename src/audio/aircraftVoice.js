@@ -15,6 +15,15 @@ export const PROFILES = {
     engines: [{ pos: [0, 0.04, 0.035], whine: 5600, howl: 1520, detune: 0 }],
     gear: 2140, level: 1, thump: 0.5, slap: 0.42, swish: 0.24, swishHz: 1500, slapHz: 1900, wash: 0.16,
   },
+  kmax: { // Two interleaved two-blade rotors and a single turbine.
+    rotors: [
+      { hub: [-0.016, 0.052, 0], omega: 38, blades: 2, thumpHz: 57, thumpTau: 0.026, dipW: 0.005, slapTau: 0.0035, bladeVar: [1, 0.92], seed: 41 },
+      { hub: [0.016, 0.052, 0], omega: 38, blades: 2, thumpHz: 54, thumpTau: 0.030, dipW: 0.005, slapTau: 0.0037, bladeVar: [0.86, 1], seed: 42, phase: 0.25 },
+    ],
+    tail: null,
+    engines: [{ pos: [0, 0.012, 0.025], whine: 4830, howl: 1240, detune: 0 }],
+    gear: 1670, level: 1.02, thump: 0.65, slap: 0.4, swish: 0.22, swishHz: 1240, slapHz: 1650, wash: 0.17,
+  },
   chinook: { // tandem: two interleaved three-blade rotors, twin turboshafts in the aft pylon, no tail rotor
     rotors: [
       { hub: [0, 0.043, -0.067], omega: 30, blades: 3, thumpHz: 46, thumpTau: 0.034, dipW: 0.0068, slapTau: 0.0042, bladeVar: [1, 0.95, 1.05], seed: 21 },

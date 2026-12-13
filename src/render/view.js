@@ -11,6 +11,8 @@ import { ParticlePool } from './particles.js';
 import { StringMesh } from './strings.js';
 import { newBagLook, updateWetLine, updateStringStain, placeTag } from './bagLook.js';
 import { radialTexture } from './textures.js';
+import { buildKmax, cloneKmaxPart } from './kmaxModel.js';
+import { TongView, poseKmax } from './kmaxView.js';
 import { buildChinook, cloneChinookPart } from './chinookModel.js';
 import { MilkView } from './milkView.js';
 import { BiscuitView } from './biscuitView.js';
@@ -29,7 +31,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 export const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, visible: false });
 const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
 const _inv = new THREE.Matrix4(), _rel = new THREE.Matrix4();
-const FP_HIDE = { micro: ['fuselage', 'tailBoom', 'tail'], chinook: ['noseCab', 'cabin', 'aftCabin', 'fwdPylon'], skycrane: ['cockpit'] };
+const FP_HIDE = { kmax: ['cockpit'], micro: ['fuselage', 'tailBoom', 'tail'], chinook: ['noseCab', 'cabin', 'aftCabin', 'fwdPylon'], skycrane: ['cockpit'] };
 
 // Presentation layer: mirrors simulation state into the Three.js scene and turns sim events into effects.
 export class View {
@@ -42,6 +44,10 @@ export class View {
     this.M = makeMaterials(quality);
     this.heliModel = buildRealisticHelicopter(quality);
     scene.add(this.heliModel);
+    this.kmaxModel = buildKmax();
+    this.kmaxModel.visible = false;
+    scene.add(this.kmaxModel);
+    this.tongs = new TongView(scene);
     this.chinookModel = buildChinook();
     scene.add(this.chinookModel);
     this.pendingFx = [];   // delayed secondary explosions (fuel cells on the heavy lifter)
@@ -136,7 +142,8 @@ export class View {
       kitchen.sun.position.clone().sub(kitchen.sun.target.position), { water: { color: 0x5d7a72, opacity: 0.82 }, wall: 0xb9b2a2, rim: 0xd0c9b8, fieldN: (quality.name === 'high' || quality.name === 'ultra') ? 48 : 36 }));
     scene.add(this.birdbath.mesh);
     this.crashFx = new CrashFx(this);
-    this.aircraftFx = new AircraftFxSet(this, { micro: this.heliModel, chinook: this.chinookModel, skycrane: this.skycrane.model }, quality);
+    this.models = { micro: this.heliModel, chinook: this.chinookModel, skycrane: this.skycrane.model, kmax: this.kmaxModel };
+    this.aircraftFx = new AircraftFxSet(this, this.models, quality);
   }
 
   // In first person the cabin (and whatever around it the eye sits inside) only casts its shadow;
@@ -145,7 +152,7 @@ export class View {
     if (this.firstPerson === on) return;
     this.firstPerson = on;
     if (!on && this.aircraftFx) this.aircraftFx.restoreBlades();
-    const models = { micro: this.heliModel, chinook: this.chinookModel, skycrane: this.skycrane.model };
+    const models = this.models;
     for (const [key, names] of Object.entries(FP_HIDE)) {
       const root = models[key], U = root.userData;
       const spinning = new Set([...(U.rotors || []), U.rotor].filter(Boolean)); // rotors keep drawing
@@ -200,7 +207,7 @@ export class View {
       this.milkView.handleEvent(e);
       this.biscuitView.handleEvent(e);
       switch (e.type) {
-        case 'splash': this.splash(e); break;
+        case 'sugarSplash': case 'splash': this.splash(e); break;
         case 'extract': this.extractDrops(e); break;
         case 'drip': this.dripLand(e); break;
         case 'crash': this.crashFx.crash(e, camRig); break;
@@ -282,6 +289,7 @@ export class View {
     this.heliModel.visible = false;
     this.chinookModel.visible = false;
     this.skycrane.hide();
+    this.kmaxModel.visible = this.tongs.root.visible = false;
     if (!opts.cold) {
       if (sky) for (const d of e.parts) if (d.part.name === 'engines') this.pendingFx.push({ t: rand(0.25, 0.5), d });
       if (heavy) {
@@ -324,7 +332,7 @@ export class View {
   // The caller keeps their materials alive (so their programs are kept) but takes them out of the scene.
   wreckSamples() {
     const out = [];
-    for (const [model, clone] of [[this.heliModel, cloneHeliPart], [this.chinookModel, cloneChinookPart], [this.skycrane.model, cloneSkycranePart]]) {
+    for (const [model, clone] of [[this.heliModel, cloneHeliPart], [this.chinookModel, cloneChinookPart], [this.skycrane.model, cloneSkycranePart], [this.kmaxModel, cloneKmaxPart]]) {
       for (const name of Object.keys(model.userData.parts)) out.push(clone(model, name));
     }
     return out;
@@ -337,7 +345,7 @@ export class View {
     const heavy = aircraft === 'chinook', sky = aircraft === 'skycrane';
     for (const d of parts) {
       if (this.debris.has(d.id)) continue;
-      const mesh = sky ? cloneSkycranePart(this.skycrane.model, d.part.name) : heavy ? cloneChinookPart(this.chinookModel, d.part.name) : cloneHeliPart(this.heliModel, d.part.name);
+      const mesh = aircraft === 'kmax' ? cloneKmaxPart(this.kmaxModel, d.part.name) : sky ? cloneSkycranePart(this.skycrane.model, d.part.name) : heavy ? cloneChinookPart(this.chinookModel, d.part.name) : cloneHeliPart(this.heliModel, d.part.name);
       mesh.visible = true;
       this.scene.add(mesh);
       this.debris.set(d.id, { mesh, d, smoke: cold ? 0 : d.smoke, age: cold ? 9 : 0 });
@@ -406,6 +414,8 @@ export class View {
     }
 
     // Helicopter.
+    this.kmaxModel.visible = sim.heli?.type === 'kmax';
+    this.tongs.root.visible = false;
     if (!sim.heli || sim.heli.type !== 'skycrane') this.skycrane.hide();
     if (sim.heli && sim.heli.type === 'skycrane') {
       this.heliModel.visible = false;
@@ -418,20 +428,27 @@ export class View {
       const h = sim.heli;
       h.track.sample(alpha, this.heliPos, this.heliQuat);
       this.chinookModel.visible = false;
-      this.heliModel.visible = true;
-      this.heliModel.position.copy(this.heliPos);
-      this.heliModel.quaternion.copy(this.heliQuat);
-      const U = this.heliModel.userData;
-      U.rotor.rotation.y = h.rotorPhase;
-      for (const gh of U.ghosts) gh.rotation.y = gh.userData.offset;
-      U.rotor.userData.disc.material.uniforms.uOpacity.value = Math.min(1, h.rotorSpeed) * 0.9;
-      for (const gh of U.ghosts) gh.children.forEach((m) => { m.material.opacity = 0.14 * h.rotorSpeed; });
-      U.tailRotor.rotation.x = h.tailPhase;
-      if (U.beacon) U.beacon.emissiveIntensity = (this.time * 1.4) % 1 < 0.12 ? 3 : 0.05;
+      this.heliModel.visible = h.type === 'micro';
+      const model = this.models[h.type];
+      model.position.copy(this.heliPos);
+      model.quaternion.copy(this.heliQuat);
+      if (h.type === 'kmax') {
+        poseKmax(model, h.rotorPhase);
+        const s = sim.sugar;
+        if (sim.stepCount && s.active) this.tongs.pose(this.heliPos, this.heliQuat, s.tip, s.grip, (s.held || s.candidate())?.track.currQ);
+      } else {
+        const U = model.userData;
+        U.rotor.rotation.y = h.rotorPhase;
+        for (const gh of U.ghosts) gh.rotation.y = gh.userData.offset;
+        U.rotor.userData.disc.material.uniforms.uOpacity.value = Math.min(1, h.rotorSpeed) * 0.9;
+        for (const gh of U.ghosts) gh.children.forEach((m) => { m.material.opacity = 0.14 * h.rotorSpeed; });
+        U.tailRotor.rotation.x = h.tailPhase;
+        if (U.beacon) U.beacon.emissiveIntensity = (this.time * 1.4) % 1 < 0.12 ? 3 : 0.05;
+      }
       this.wreckFocus = null;
       // contact shadow
       const hd = h.groundDist;
-      const hub = _p.set(0, CFG.heli.rotorHubOffset[1], 0).applyQuaternion(this.heliQuat).add(this.heliPos);
+      const hub = _p.set(0, h.config.rotorHubOffset[1], 0).applyQuaternion(this.heliQuat).add(this.heliPos);
       this.heliBlob.visible = hd < 1.1;
       this.heliBlobHd = hd;
       this.heliBlob.position.set(hub.x, hub.y - hd + 0.0012, hub.z);
@@ -447,8 +464,8 @@ export class View {
           const c = sim.cups[i];
           const dx = hub.x - c.x, dz = hub.z - c.z;
           const hgt = hub.y - c.waterY;
-          if (Math.hypot(dx, dz) < CFG.heli.rotorRadius + c.rIn * 0.6 && hgt < 0.35 && hgt > 0) {
-            const a = (h.thrust / (CFG.heli.mass * 9.81)) * (1 - hgt / 0.35);
+          if (Math.hypot(dx, dz) < h.def.rotorRadius + c.rIn * 0.6 && hgt < 0.35 && hgt > 0) {
+            const a = (h.thrust / (h.def.mass * 9.81)) * (1 - hgt / 0.35);
             const ang = Math.random() * Math.PI * 2, rr = Math.random() * c.rIn * 0.8;
             this.surfaces[i].addRipple(c.x + Math.cos(ang) * rr, c.z + Math.sin(ang) * rr, a * 0.5, this.time);
           }
@@ -517,9 +534,11 @@ export class View {
     } else this.bagBlob.visible = false;
 
     // Attach cue + guide line.
-    const cand = sim.attachCandidate();
+    const cube = sim.sugar.candidate();
+    const cand = cube || sim.attachCandidate();
     if (cand && sim.heli) {
-      cand.loopPosition(_p);
+      if (cube) _p.copy(cube.track.currP);
+      else cand.loopPosition(_p);
       this.cue.visible = true;
       this.cue.position.copy(_p);
       this.cue.quaternion.copy(camera.quaternion);
@@ -528,7 +547,7 @@ export class View {
     } else this.cue.visible = false;
     let near = null, nd = 0.16, nearHook = 0;
     const used = new Set(sim.carriedCargo().map((b) => b.attach.hook));
-    if (sim.heli && used.size < sim.heli.hookWorlds.length) {
+    if (sim.heli && !sim.sugar.active && used.size < sim.heli.hookWorlds.length) {
       for (const b of sim.cargoItems()) {
         if (b.attach && b.attach.kind === 'heli') continue;
         b.loopPosition(_v);
@@ -629,7 +648,7 @@ export class View {
     this.fx.update(dt, floorFn, this.windFn);
     this.smoke.update(dt, floorFn, this.windFn);
     this.liquid.update(dt);
-    this.crashFx.updateLive(dt, sim, { micro: this.heliModel, chinook: this.chinookModel, skycrane: this.skycrane.model });
+    this.crashFx.updateLive(dt, sim, this.models);
     this.crashFx.update(dt);
     // After the crash layer: blade coning, disc tilt and the rest layer over any damage wobble.
     this.aircraftFx.update(sim.heli, dt, camera);

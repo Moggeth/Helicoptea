@@ -15,7 +15,7 @@ import { capture } from '../input/input.js';
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 const CAMS = [['chase', 'Chase'], ['orbit', 'Orbit'], ['cockpit', 'Cockpit'], ['locked', 'Locked'], ['gopro', 'GoPro'], ['tripod', 'Tripod']];
 const vfov = (hdeg, aspect) => THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(hdeg) / 2) / Math.max(aspect, 1.25)));
-const NAMES = { micro: 'Micro heli', chinook: 'Chinook', skycrane: 'Skycrane' };
+import { AIRCRAFT_NAMES as NAMES } from '../sim/aircraft.js';
 const TAGS = { good: 'Good', bad: 'Bad', note: 'Note', mark: 'Mark' };
 const WINDOWS = [5, 10, 30, 0];  // graph window in seconds (0: the whole flight)
 const EVENT_STYLE = {
@@ -518,12 +518,12 @@ export class ReplayViewer {
     } else if (rigid) {
       const R = this.cam === 'gopro'
         ? this.bolt.update(playDt, P, this.stage.heliPos, this.stage.heliQuat, f.aircraft, S.vibration)
-        : this.locked.update(this.snapCam ? 0 : playDt, P, this.stage.heliPos, this.stage.heliQuat, f.aircraft, { chinook: 1.45, skycrane: 1.55 }[f.aircraft] || 1, S.camFeel ?? 0.5, !!this.stage.carriedPos, this.sim);
+        : this.locked.update(this.snapCam ? 0 : playDt, P, this.stage.heliPos, this.stage.heliQuat, f.aircraft, { chinook: 1.45, skycrane: 1.55, kmax: 1.22 }[f.aircraft] || 1, S.camFeel ?? 0.5, !!this.stage.carriedPos, this.sim);
       this.camera.position.copy(R.pos); this.camera.quaternion.copy(R.quat);
     } else if (this.cam === 'tripod') {
       const T = this.tripod;
       if (this.snapCam) T.reset();
-      const scale = { chinook: 1.45, skycrane: 1.55 }[f.aircraft] || 1;
+      const scale = { chinook: 1.45, skycrane: 1.55, kmax: 1.22 }[f.aircraft] || 1;
       const span = this.stage.carriedPos ? this.stage.carriedPos.distanceTo(this.stage.focus) : 0;
       T.update(Math.max(camDt, 1e-4), this.stage.focus, alive ? P.vel : _zero, 0.055 * scale + span * 0.6, scale, this.sim);
       if (this.snapCam) T.look.copy(this.stage.focus);
@@ -538,7 +538,7 @@ export class ReplayViewer {
       this.camera.lookAt(O.focus);
     } else {
       const C = this.chase;
-      C.sizeScale = { chinook: 1.45, skycrane: 1.55 }[f.aircraft] || 1;
+      C.sizeScale = { chinook: 1.45, skycrane: 1.55, kmax: 1.22 }[f.aircraft] || 1;
       const heading = alive ? P.heading() : C.yaw;
       const bag = this.stage.carriedPos;
       if (this.snapCam) { C.initialised = false; for (let i = 0; i < 40; i++) C.update(0.1, this.stage.focus, heading, bag, this.sim); }

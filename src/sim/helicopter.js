@@ -24,9 +24,9 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const _torque = new THREE.Vector3(), _desired = new THREE.Vector3(), _error = new THREE.Vector3(), _wTilt = new THREE.Vector3();
 
 export class Helicopter {
-  constructor(sim, pos, yaw) {
+  constructor(sim, pos, yaw, H = CFG.heli, parts = HELI_PARTS) {
     this.sim = sim;
-    const H = CFG.heli;
+    this.config = H;
     const world = sim.world;
     const q = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
     const desc = RAPIER.RigidBodyDesc.dynamic()
@@ -38,12 +38,12 @@ export class Helicopter {
         { x: H.inertia[0], y: H.inertia[1], z: H.inertia[2] }, { x: 0, y: 0, z: 0, w: 1 });
     this.body = world.createRigidBody(desc);
     this.colliders = [];
-    for (const p of HELI_PARTS) {
+    for (const p of parts) {
       if (!p.collide) continue;
       const cd = RAPIER.ColliderDesc.cuboid(p.half[0], p.half[1], p.half[2])
         .setTranslation(p.pos[0], p.pos[1], p.pos[2])
         .setDensity(0)
-        .setFriction(p.name.startsWith('skid') ? 0.55 : 0.4)
+        .setFriction(p.gear || p.name.startsWith('skid') ? 0.55 : 0.4)
         .setRestitution(0.08)
         .setCollisionGroups(GROUPS.heli)
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
@@ -52,11 +52,15 @@ export class Helicopter {
       sim.register(c, { kind: 'heli', part: p.name });
       this.colliders.push(c);
     }
-    const rd = RAPIER.ColliderDesc.cylinder(0.005, H.rotorRadius)
-      .setTranslation(H.rotorHubOffset[0], H.rotorHubOffset[1], H.rotorHubOffset[2])
-      .setSensor(true).setDensity(0).setCollisionGroups(GROUPS.rotor);
-    this.rotor = world.createCollider(rd, this.body);
-    sim.register(this.rotor, { kind: 'rotor' });
+    this.rotors = (H.hubs || [H.rotorHubOffset]).map((hub, i) => {
+      const rd = RAPIER.ColliderDesc.cylinder(0.005, H.rotorRadius)
+        .setTranslation(...hub).setSensor(true).setDensity(0).setCollisionGroups(GROUPS.rotor);
+      if (H.cant) rd.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), i ? -H.cant : H.cant));
+      const c = world.createCollider(rd, this.body);
+      sim.register(c, { kind: 'rotor', rotorIndex: i });
+      return c;
+    });
+    this.rotor = this.rotors[0];
 
     this.track = new Track(this.body);
     this.collective = H.idleCollective;
@@ -90,7 +94,7 @@ export class Helicopter {
     this.quat.set(r.x, r.y, r.z, r.w);
     this.vel.set(v.x, v.y, v.z);
     this.up.set(0, 1, 0).applyQuaternion(this.quat);
-    const h = CFG.heli.hookOffset;
+    const h = this.config.hookOffset;
     this.hookWorld.set(h[0], h[1], h[2]).applyQuaternion(this.quat).add(this.pos);
   }
 
@@ -101,7 +105,7 @@ export class Helicopter {
 
   // ctl: { pitch, roll, yaw, collective } each in [-1, 1]; assist: boolean.
   applyForces(dt, ctl, assist) {
-    const H = CFG.heli, A = CFG.assist;
+    const H = this.config, A = H.assist || CFG.assist;
     const body = this.body;
     this.updateCached();
     const q = _q.copy(this.quat);
@@ -227,8 +231,8 @@ export class Helicopter {
     tb.applyQuaternion(q).add(tWorld);
     body.addTorque({ x: tb.x, y: tb.y, z: tb.z }, true);
 
-    this.rotorPhase += this.rotorSpeed * 52 * dt;
-    this.tailPhase += this.rotorSpeed * 160 * dt;
+    this.rotorPhase += this.rotorSpeed * (H.omega || 52) * dt;
+    if (!H.hubs) this.tailPhase += this.rotorSpeed * 160 * dt;
   }
 
   afterStep() {

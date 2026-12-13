@@ -14,7 +14,7 @@ export class Autopilot {
   // aim: optional point (e.g. the dangling bag) that should arrive over target instead of the heli.
   update(heli, swingVel = null, aim = null, dt = 1 / 240) {
     const heavy = heli.type === 'chinook' || heli.type === 'skycrane';
-    const A = heavy ? CFG[heli.type].assist : CFG.assist;
+    const A = CFG[heli.type]?.assist || CFG.assist;
     const g = CFG.physics.gravity;
     const p = heli.pos, v = heli.vel;
     const ap = aim || p;
@@ -32,6 +32,13 @@ export class Autopilot {
     const ki = heavyMicro ? 2 : 0.8;
     let ax = (vdx - v.x) * kv + this.ix * ki, az = (vdz - v.z) * kv + this.iz * ki;
     if (swingVel) { ax -= swingVel.x * 0.9; az -= swingVel.z * 0.9; }
+    // K-MAX has strong neutral braking. Compensate for it when asking the
+    // controller for a small nonzero velocity using the same stick response.
+    if (heli.type === 'kmax') {
+      const neutral = 1 - Math.min(1, Math.hypot(ax, az) / (g * A.maxTilt) * 1.6);
+      ax += g * neutral * THREE.MathUtils.clamp(v.x * A.driftDamping, -A.driftTiltMax, A.driftTiltMax);
+      az += g * neutral * THREE.MathUtils.clamp(v.z * A.driftDamping, -A.driftTiltMax, A.driftTiltMax);
+    }
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(heli.quat); fwd.y = 0; fwd.normalize();
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
     const aF = ax * fwd.x + az * fwd.z, aR = ax * right.x + az * right.z;

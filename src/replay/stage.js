@@ -4,6 +4,8 @@ import { BUCKET } from '../sim/milk.js';
 import { StringMesh } from '../render/strings.js';
 import { newBagLook, placeTag } from '../render/bagLook.js';
 import { cloneHeliPart } from '../render/models.js';
+import { cloneKmaxPart } from '../render/kmaxModel.js';
+import { poseKmax } from '../render/kmaxView.js';
 import { cloneChinookPart } from '../render/chinookModel.js';
 import { cloneSkycranePart, SIGHT } from '../render/skycraneModel.js';
 import { milkyTea } from '../render/water.js';
@@ -19,7 +21,7 @@ import { disposeTree } from '../render/dispose.js';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _a = new THREE.Vector3(), _iq = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
-const HUB = { micro: CFG.heli.rotorHubOffset, chinook: [0, 0.048, 0], skycrane: CFG.skycrane.hub };
+const HUB = { kmax: CFG.kmax.rotorHubOffset, micro: CFG.heli.rotorHubOffset, chinook: [0, 0.048, 0], skycrane: CFG.skycrane.hub };
 const SMOOTH = 28;
 const BAG_ANCHOR = CFG.cargo.bagHalf[1];
 const FX_EVENTS = new Set(['crash', 'rotorShatter', 'tailStrike', 'teaStrike', 'rotorTick']); // drawn by the crash effects
@@ -130,7 +132,9 @@ export class ReplayStage {
     const alive = r[CH.alive] > 0.5;
     this.heliPos.set(r[CH.px], r[CH.py], r[CH.pz]);
     this.heliQuat.set(r[CH.qx], r[CH.qy], r[CH.qz], r[CH.qw]);
-    const models = { micro: v.heliModel, chinook: v.chinookModel, skycrane: v.skycrane.model };
+    const models = v.models;
+    v.tongs.root.visible = false;
+    this.fakeSim.sugar = null;
     for (const [k, m] of Object.entries(models)) m.visible = alive && k === type;
     if (alive) applyDamageLook(models[type], type, r[CH.shed]);
     v.setFirstPerson(alive && firstPerson);
@@ -144,6 +148,8 @@ export class ReplayStage {
         U.rotor.userData.disc.material.uniforms.uOpacity.value = Math.min(1, rs) * 0.9;
         for (const gh of U.ghosts) { gh.rotation.y = gh.userData.offset; gh.children.forEach((m) => { m.material.opacity = 0.14 * rs; }); }
         U.tailRotor.rotation.x = r[CH.tailPhase];
+      } else if (type === 'kmax') {
+        poseKmax(M, r[CH.rotorPhase]);
       } else if (type === 'chinook') {
         U.rotors.forEach((ro, i) => {
           ro.rotation.order = 'ZYX';
@@ -202,7 +208,13 @@ export class ReplayStage {
       if (e.kind === 'bag') this.poseBag(e, buf, f, alive);
       else if (e.kind === 'bucket') this.poseBucket(e, buf, f, alive);
       else if (e.kind === 'debris') { const m = this.debrisMesh(e); if (m) { m.visible = true; m.position.set(buf[0], buf[1], buf[2]); m.quaternion.set(buf[3], buf[4], buf[5], buf[6]); if (/^(fuselage|cabin|spine)$/.test(e.meta.part)) wreckFocus.push(m.position); } }
-      else if (e.kind === 'prop') this.poseProp(e, buf, playDt);
+      else if (e.kind === 'prop' || e.kind === 'sugar') this.poseProp(e, buf, playDt);
+      else if (e.kind === 'tongs' && alive) {
+        const tip = _p.fromArray(buf);
+        v.tongs.pose(this.heliPos, this.heliQuat, tip, buf[3], buf[8] > 0.5 ? _q.fromArray(buf, 4).normalize() : null);
+        this.carriedPos = v.tongs.tongs.position;
+        this.fakeSim.sugar = { held: r[CH.loadMass] > 0, mass: r[CH.loadMass], tip: this.carriedPos };
+      }
       else if (e.kind === 'hose' && alive && type === 'skycrane') { this.poseHose(buf); hoseShown = true; }
     }
     if (!hoseShown) { v.skycrane.hose.mesh.visible = false; v.skycrane.nozzle.visible = false; }
@@ -332,7 +344,17 @@ export class ReplayStage {
     _p.set(b[0], b[1], b[2]); _q.set(b[3], b[4], b[5], b[6]);
     if (id === 'lamp') C.placeLamp(_p, _q);
     else if (id === 'mobile') C.placeMobile(_p, _q, playDt * 6);
-    else { const m = C.props.get(id); if (m) { m.position.copy(_p); m.quaternion.copy(_q); if (m.onPosed) m.onPosed(m); } }
+    else {
+      const m = C.props.get(id);
+      if (!m) return;
+      m.position.copy(_p); m.quaternion.copy(_q);
+      if (id.startsWith('sugar')) {
+        const melt = e.kind === 'sugar' ? b[7] : 0;
+        m.visible = melt < 1;
+        m.scale.setScalar(Math.cbrt(1 - melt));
+      }
+      if (m.onPosed) m.onPosed(m);
+    }
   }
 
   debrisMesh(e) {
@@ -342,7 +364,7 @@ export class ReplayStage {
     const fp = v.firstPerson;
     v.setFirstPerson(false);  // clone the real materials, never the first-person stand-ins
     try {
-      m = ac === 'skycrane' ? cloneSkycranePart(v.skycrane.model, name) : ac === 'chinook' ? cloneChinookPart(v.chinookModel, name) : cloneHeliPart(v.heliModel, name);
+      m = ac === 'kmax' ? cloneKmaxPart(v.kmaxModel, name) : ac === 'skycrane' ? cloneSkycranePart(v.skycrane.model, name) : ac === 'chinook' ? cloneChinookPart(v.chinookModel, name) : cloneHeliPart(v.heliModel, name);
     } catch { m = null; }
     v.setFirstPerson(!!fp);
     if (!m) return null;

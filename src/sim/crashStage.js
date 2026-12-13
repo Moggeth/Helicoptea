@@ -13,6 +13,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 
 function place(sim, pos, quat, vel, angvel = { x: 0, y: 0, z: 0 }) {
   const h = sim.heli;
+  sim.sugar.release('silent');
   for (const b of sim.carriedCargo()) sim.detachBag(b, true);
   const dx = pos.x - h.pos.x, dy = pos.y - h.pos.y, dz = pos.z - h.pos.z;
   h.body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true);

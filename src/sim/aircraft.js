@@ -1,5 +1,6 @@
 import { CFG } from '../config.js';
 import { Helicopter, HELI_PARTS } from './helicopter.js';
+import { Kmax } from './kmax.js';
 import { Chinook } from './chinook.js';
 import { Skycrane } from './skycrane.js';
 
@@ -7,10 +8,11 @@ import { Skycrane } from './skycrane.js';
 // body, colliders, rotors (sensor colliders), pos/vel/quat/up, hookWorlds, thrust, thrustFrac,
 // rotorSpeed, collective, grounded, groundDist, skidClearance, predVel, impactAcc, heading(),
 // applyForces(), afterStep(), destroy(), and `def` (mass, parts, hooks, rotorRadius, ...).
-export const AIRCRAFT_IDS = ['micro', 'chinook', 'skycrane'];
-export const AIRCRAFT_NAMES = { micro: 'Micro heli', chinook: 'Chinook', skycrane: 'Skycrane' };
+export const AIRCRAFT_IDS = ['micro', 'chinook', 'skycrane', 'kmax'];
+export const AIRCRAFT_NAMES = { micro: 'Micro heli', chinook: 'Chinook', skycrane: 'Skycrane', kmax: 'K-MAX' };
 
 export function createAircraft(sim, type, pos, yaw) {
+  if (type === 'kmax') return new Kmax(sim, pos, yaw);
   if (type === 'chinook') return new Chinook(sim, pos, yaw);
   if (type === 'skycrane') return new Skycrane(sim, pos, yaw);
   const H = CFG.heli;
@@ -22,12 +24,12 @@ export function createAircraft(sim, type, pos, yaw) {
     rotorRadius: H.rotorRadius, gearDrop: H.skidDrop, thrustToWeight: H.thrustToWeight,
     impactDv: CFG.crash.impactDv, explosionImpulse: CFG.crash.explosionImpulse, scale: 1,
   };
-  h.rotors = [h.rotor];
   h.hookWorlds = [h.hookWorld];
   h.phaseOf = () => h.rotorPhase;
   return h;
 }
 
 export function gearDrop(type) {
+  if (type === 'kmax') return CFG.kmax.skidDrop;
   return type === 'chinook' ? CFG.chinook.gearDrop : type === 'skycrane' ? CFG.skycrane.gearDrop : CFG.heli.skidDrop;
 }

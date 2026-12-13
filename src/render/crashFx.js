@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RAPIER, GROUPS } from '../sim/physics.js';
 import { surfaceY } from '../sim/layout.js';
 import { HELI_PARTS } from '../sim/helicopter.js';
+import { KMAX_PARTS } from '../sim/kmax.js';
 import { CHINOOK_PARTS } from '../sim/chinook.js';
 import { SKYCRANE_PARTS } from '../sim/skycrane.js';
 import { rotorsOf, tailOf } from '../sim/damage.js';
@@ -23,7 +24,7 @@ const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vect
 const UP = new THREE.Vector3(0, 1, 0);
 const vec = (p, out = new THREE.Vector3()) => (Array.isArray(p) ? out.set(p[0], p[1], p[2]) : out.copy(p));
 
-export const PARTS = { micro: HELI_PARTS, chinook: CHINOOK_PARTS, skycrane: SKYCRANE_PARTS };
+export const PARTS = { kmax: KMAX_PARTS, micro: HELI_PARTS, chinook: CHINOOK_PARTS, skycrane: SKYCRANE_PARTS };
 const bladeRotor = (part) => (typeof part.blade === 'object' ? part.blade.rotor : 0);
 
 // Shrapnel by material: colours, shard proportions [w, thickness, length], sparks per shard, dust colour,
@@ -64,6 +65,7 @@ export function applyDamageLook(model, type, bits) {
     const on = !(bits & (1 << i));
     const RU = ro.userData || {};
     if (RU.disc) RU.disc.visible = on;
+    for (const ring of RU.blurRings || []) ring.visible = on;
     for (const gh of RU.ghosts || (i === 0 ? U.ghosts || [] : [])) gh.visible = on;
     for (const p of parts) if (p.blade && bladeRotor(p) === i && U.parts[p.name]) U.parts[p.name].visible = on;
   });

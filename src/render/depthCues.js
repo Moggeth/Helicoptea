@@ -129,6 +129,10 @@ export class DepthCues {
       out.push({ x: p.x, y: p.y + (isB ? BUCKET.yBot : b.isBiscuit ? -b.G.half * 0.7 : -0.03), z: p.z, w, immersed: b.immersion > 0.03, wet: isB ? 0.85 : 1 });
     }
     const h = sim.heli;
+    if (sim.sugar?.active) {
+      const p = sim.sugar.tip;
+      out.push({ x: p.x, y: p.y - 0.008, z: p.z, w: sim.sugar.held ? 0.008 : 0.014, immersed: false, wet: 1 });
+    }
     if (h && h.type === 'skycrane' && h.hose) {
       const pts = view.skycrane.curvePts, head = pts[pts.length - 1];
       out.push({ x: head.x, y: head.y - 0.004, z: head.z, w: 0.007, immersed: !!h.hose.submerged, wet: 0.8 });

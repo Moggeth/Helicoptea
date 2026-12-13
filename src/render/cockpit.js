@@ -574,6 +574,48 @@ export class Cockpit {
     return { group: root, crew: [anim], panel: P.panel, compass: strip, shadow: { c: V(0.002, -0.008, -0.022), r: 0.038 } };
   }
 
+  // Centre seat with a low, narrow instrument binnacle. The frames flare
+  // out around the pilot's knees to keep both lower side windows clear.
+  buildKmax() {
+    const M = materials('kmax', this.slimTier), root = new THREE.Group();
+    const frame = (pts, r, mat = M.post) => root.add(tubeThrough(pts, r, mat));
+    for (const s of [-1, 1]) {
+      const p = (x, y, z) => V(s * x * 0.001, y * 0.001, z * 0.001);
+      const bow = [p(8, 20, -48), p(11, 15, -59), p(12.5, 4, -65), p(11, -7, -67), p(7, -17, -61)];
+      frame(bow, 0.00075);
+      frame(bow.map(v => v.clone().add(V(s * 0.0005, 0, -0.0005))), 0.0007, M.yellow);
+      frame([p(7, -17, -61), p(13, -15, -53), p(13, -10, -39), p(10, -9, -29)], 0.0011, M.yellow);
+      frame([p(12.5, 4, -65), p(14, 1, -52), p(14, 0, -39), p(11, 0, -28)], 0.00052);
+      frame([p(11, 16, -32), p(14, 8, -34), p(14, -8, -34), p(10, -16, -36)], 0.0013);
+      frame([p(11, 12, -58), p(13, 14, -51), p(11, 16, -32)], 0.0008);
+      root.add(box(M.trim, 0.003, 0.011, 0.026, s * 0.011, -0.014, -0.040, 0, 0, s * 0.12, 0.001));
+    }
+    frame([V(-0.011, 0.015, -0.059), V(0, 0.017, -0.061), V(0.011, 0.015, -0.059)], 0.0009);
+    root.add(box(M.trim, 0.021, 0.003, 0.031, 0, 0.019, -0.043, 0, 0, 0, 0.001));
+    root.add(box(M.floor, 0.018, 0.002, 0.033, 0, -0.017, -0.045));
+    root.add(box(M.trim, 0.022, 0.036, 0.002, 0, 0, -0.028));
+    root.add(box(M.seat, 0.014, 0.023, 0.004, 0, -0.003, -0.035, -0.1, 0, 0, 0.001));
+    root.add(box(M.panelBody, 0.005, 0.009, 0.005, 0, -0.0115, -0.062, -0.24, 0, 0, 0.001));
+    root.add(box(M.glare, 0.021, 0.001, 0.006, 0, 0.001, -0.065, -0.12, 0, 0, 0.0004));
+    const P = this.panelGroup('kmax', M, 0.020, 0.007);
+    P.group.position.set(0, -0.0029, -0.063);
+    P.group.rotation.x = -0.35;
+    root.add(P.group);
+    const anim = this.pilotRig(M, {
+      x: 0, hipY: -0.009, hipZ: -0.043, kneeY: -0.0075, kneeZ: -0.052,
+      shY: 0.0005, shZ: -0.041, pedalY: -0.014, pedalZ: -0.058, floorY: -0.016,
+      cycZ: -0.052, cycLen: 0.008, cycTilt: 0.21, colX: -0.005, colY: -0.013, colZ: -0.041, colLen: 0.009,
+      elbowR: V(0.005, -0.006, -0.042), elbowL: V(-0.005, -0.005, -0.042),
+    }, 0.76, root);
+    const keep = [P.group, ...anim.pedals.map(p => p.g), anim.cyclic.g, anim.collective.g];
+    this.slimDown(root, keep);
+    mergeStatic(root, keep);
+    for (const g of keep) mergeStatic(g, []);
+    root.traverse(o => { if (o.isMesh && !o.material.transparent && !o.userData.noShadow) o.castShadow = o.receiveShadow = true; });
+    P.panel.fixShadows();
+    return { group: root, crew: [anim], panel: P.panel, shadow: { c: V(0, 0, -0.048), r: 0.028 } };
+  }
+
   // ---------------------------------------------------------------- Chinook (CH-47F-style)
   buildChinook() {
     const M = materials('chinook', this.slimTier);
@@ -770,12 +812,12 @@ export class Cockpit {
     this.camera.updateProjectionMatrix();
   }
 
-  has(type) { return ['micro', 'chinook', 'skycrane'].includes(type); }
+  has(type) { return ['micro', 'chinook', 'skycrane', 'kmax'].includes(type); }
 
   ensureInterior(type) {
     if (!this.has(type) || this.interiors[type]) return this.interiors[type];
     const was = setKitDetail(this.slimTier);
-    const it = type === 'chinook' ? this.buildChinook() : type === 'skycrane' ? this.buildSkycrane() : this.buildMicro();
+    const it = type === 'kmax' ? this.buildKmax() : type === 'chinook' ? this.buildChinook() : type === 'skycrane' ? this.buildSkycrane() : this.buildMicro();
     setKitDetail(was);
     it.group.visible = false;
     this.interiors[type] = it;

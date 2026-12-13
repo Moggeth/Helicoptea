@@ -36,6 +36,10 @@ export class Flow {
       if (e.type === 'attach' && s === 'hook') this.advance();
       if (e.type === 'splash' && s === 'carry' && e.bag.attach) this.advance();
       if (e.type === 'release' && !e.bag?.isBucket && (s === 'discard' || s === 'dip')) { this.step = STEPS.indexOf('land'); this.save(); }
+      if (e.type === 'sugarSplash' || e.type === 'sugarDissolved') {
+        const i = this.sim.cups.indexOf(e.cup);
+        if (i >= 0) this.steepTimers[i] = e.type === 'sugarSplash' ? 3.1 : 2;
+      }
       if (e.type === 'milkLand' && !e.vessel.isBowl) { const i = this.sim.cups.indexOf(e.vessel); if (i >= 0) this.steepTimers[i] = 2.5; }
     }
   }
@@ -66,14 +70,26 @@ export class Flow {
       assist: `Ready for the real thing? Switch Flight Assist off with ${k('assist')}. You'll hold the attitude yourself.`,
       done: null,
     };
-    const showHint = sim.state === 'flying' && s !== 'done' && !(s === 'hook' && sim.attachCandidate());
+    const showHint = (!sim.sugar?.active || s === 'lift') && sim.state === 'flying' && s !== 'done' && !(s === 'hook' && sim.attachCandidate());
     hud.showHint(this.step + 1, showHint && !this.quiet ? texts[s] : null);
 
     // Contextual prompt for attach/release.
     let prompt = null;
     if (sim.state === 'flying') {
       const cand = sim.attachCandidate();
-      if (cand) prompt = cand.isBucket ? `${k('attach')} Hook the milk bucket` : `${k('attach')} Hook the bag`;
+      if (sim.sugar?.active && !this.quiet) {
+        const sugar = sim.sugar, grab = dev === 'touch' ? '' : k('attach') + ' ';
+        if (sugar.held) {
+          const p = sugar.tip;
+          const cup = sim.cups.find(c => Math.hypot(c.x - p.x, c.z - p.z) < c.rIn - 0.005);
+          prompt = sugar.strain > 0.03 ? 'Slow down! Losing grip' : cup
+            ? `${grab}Drop into ${theCup(cup)}` : `${grab}Drop the cube over a cup or stack it`;
+        } else if (sugar.candidate()) prompt = `${grab}Grab a sugar cube`;
+        else if (s !== 'lift' && (s !== 'done' || this.t < 8 || sugar.cubes.some(it => it.track.currP.distanceToSquared(h.pos) < 0.09))) {
+          const close = sugar.cubes.some(it => !it.cup && Math.hypot(it.track.currP.x - h.pos.x, it.track.currP.z - h.pos.z) < 0.105);
+          prompt = close ? 'Centre the tongs and hover low over a cube' : 'Fly to the sugar bowl between the two cups';
+        }
+      } else if (cand) prompt = cand.isBucket ? `${k('attach')} Hook the milk bucket` : `${k('attach')} Hook the bag`;
       else if (carried && (s === 'discard' || s === 'land' || s === 'done' || s === 'assist' || this.overDiscard(carried))) prompt = this.overDiscard(carried) ? `${k('attach')} Release over the saucer` : null;
     }
     if (!prompt && sim.state === 'flying') prompt = this.milkPrompt(k);

@@ -105,6 +105,9 @@ export class AirField {
 
   // The rotors driving the air right now: hub (body frame), thrust and radius.
   rotorsOf(heli) {
+    if (heli.type === 'kmax') return CFG.kmax.hubs.map((hub, i) => ({
+      hub, T: heli.rotorT[i], R: CFG.kmax.rotorRadius, cant: i ? -CFG.kmax.cant : CFG.kmax.cant,
+    }));
     if (heli.type === 'chinook') return CFG.chinook.hubs.map((h, i) => ({ hub: h, T: heli.rotorT[i], R: CFG.chinook.rotorRadius }));
     if (heli.type === 'skycrane') return [{ hub: CFG.skycrane.hub, T: heli.thrust, R: CFG.skycrane.rotorRadius }];
     return [{ hub: CFG.heli.rotorHubOffset, T: heli.thrust, R: CFG.heli.rotorRadius }];
@@ -124,7 +127,8 @@ export class AirField {
       const area = Math.PI * R * R;
       wk.radius = R;
       wk.vi = Math.sqrt(rot.T / (2 * 1.2 * area)) * A.strength;
-      wk.dir.copy(heli.up).negate();
+      if (rot.cant) wk.dir.set(Math.sin(rot.cant), -Math.cos(rot.cant), 0).applyQuaternion(heli.quat);
+      else wk.dir.copy(heli.up).negate();
       wk.hub.set(...rot.hub).applyQuaternion(heli.quat).add(heli.pos);
       const ray = new RAPIER.Ray({ x: wk.hub.x, y: wk.hub.y, z: wk.hub.z }, { x: wk.dir.x, y: wk.dir.y, z: wk.dir.z });
       const hit = this.sim.world.castRay(ray, A.maxReach, true, undefined, GROUPS.queryWorld, undefined, heli.body);

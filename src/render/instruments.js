@@ -27,8 +27,8 @@ const D2R = Math.PI / 180;
 const FT = 3.281;
 const DIAL_FONT = '"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
 const GLASS_FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-export const FULL_SCALE = { micro: 32, chinook: 90, skycrane: 94 };
-const MAP_RANGE = { micro: 0.12, chinook: 0.26, skycrane: 0.26 };   // model metres from centre to edge
+export const FULL_SCALE = { kmax: 58, micro: 32, chinook: 90, skycrane: 94 };
+const MAP_RANGE = { kmax: 0.21, micro: 0.12, chinook: 0.26, skycrane: 0.26 };   // model metres from centre to edge
 const HOOK_NAMES = ['FWD', 'CTR', 'AFT'];
 const C = {
   white: '#e9eef2', grey: '#87929a', dim: '#4b555c', green: '#4fe07f', amber: '#ffb43c', red: '#ff5a4a',
@@ -104,7 +104,8 @@ function surfaceBelow(sim, x, y, z) {
 }
 
 function readMission(h, sim, M, F, L, dt) {
-  const items = sim.carriedCargo ? sim.carriedCargo() : [];
+  const sugar = h.type === 'kmax' ? sim.sugar : null;
+  const items = sugar?.held ? [{ pos: sugar.tip, mass: sugar.mass, cube: true }] : sim.carriedCargo ? sim.carriedCargo() : [];
   M.cargoMass = 0;
   M.loads.length = 0;
   M.hooks = h.hookWorlds ? h.hookWorlds.length : 1;
@@ -114,10 +115,10 @@ function readMission(h, sim, M, F, L, dt) {
     M.cargoMass += b.mass || 0;
     if (!b.pos) continue;
     const bucket = !!(sim.milk && b === sim.milk.bucket);
-    const bottom = b.pos.y - (bucket ? 0.016 : bagHalf);
+    const bottom = b.pos.y - (b.cube ? 0.008 : bucket ? 0.016 : bagHalf);
     const under = vesselUnder(sim, b.pos.x, b.pos.z);
-    const ld = { hook: b.attach ? b.attach.hook || 0 : 0, bucket, x: b.pos.x, z: b.pos.z, immersion: b.immersion || 0, fill: b.fill || 0,
-      potency: b.potency ?? 1, vessel: null, depthFt: 0, aboveFt: null, aboveWhat: '', brew: 0, milk: 0, steepT: 0, bottom, top: b.pos.y + (bucket ? 0.012 : bagHalf) };
+    const ld = { cube: b.cube, hook: b.attach ? b.attach.hook || 0 : 0, bucket, x: b.pos.x, z: b.pos.z, immersion: b.immersion || 0, fill: b.fill || 0,
+      potency: b.potency ?? 1, vessel: null, depthFt: 0, aboveFt: null, aboveWhat: '', brew: 0, milk: 0, steepT: 0, bottom, top: b.pos.y + (b.cube ? 0.008 : bucket ? 0.012 : bagHalf) };
     if (under && under.liquid) {
       ld.vessel = under.v;
       ld.brew = under.v.brew || 0; ld.milk = under.v.milk || 0;
@@ -128,7 +129,7 @@ function readMission(h, sim, M, F, L, dt) {
       if (s) { ld.aboveFt = Math.max(0, s.d) * L * FT; ld.aboveWhat = s.what; }
     }
     // Steep clock: time in the liquid on this dip; it resets once the bag has been out for a moment.
-    if (!bucket) {
+    if (!bucket && !b.cube) {
       let st = M.steep.get(b.id);
       if (!st) { st = { t: 0, dry: 9 }; M.steep.set(b.id, st); }
       if (ld.immersion > 0.03) { if (st.dry > 1.5) st.t = 0; st.t += dt; st.dry = 0; } else st.dry += dt;
@@ -140,7 +141,8 @@ function readMission(h, sim, M, F, L, dt) {
   for (const id of M.steep.keys()) if (!seen.has(id)) M.steep.delete(id);
   M.loads.sort((a, b) => a.hook - b.hook);
   const cand = sim.attachCandidateInfo ? sim.attachCandidateInfo() : null;
-  M.cand = cand ? { hook: cand.hook, x: cand.bag.pos.x, z: cand.bag.pos.z } : null;
+  const cube = sugar?.candidate?.()?.track.currP;
+  M.cand = cube ? { hook: 0, x: cube.x, z: cube.z } : cand ? { hook: cand.hook, x: cand.bag.pos.x, z: cand.bag.pos.z } : null;
   F.cargoMass = M.cargoMass;
   // Skycrane tank and snorkel.
   const TK = h.tank;
@@ -445,6 +447,7 @@ const ANALOGUE = (aspect, cols, page, cam, lights, gx) => ({
     .map(([type, x, y, r]) => ({ type, x, y, r })),
 });
 const LAYOUTS = {
+  kmax: ANALOGUE(20 / 7, [1.725, 2.095, 2.465], 'hoverLoad', 'TONGS CAM', ['mcaut', 'hook', 'reach', 'wow'], 2.765),
   micro: ANALOGUE(30 / 10.5, [1.725, 2.095, 2.465], 'hoverLoad', 'HOOK CAM', ['mcaut', 'hook', 'reach', 'steep', 'wow'], 2.765),
   skycrane: ANALOGUE(2.96, [1.745, 2.115, 2.485], 'hoverTank', 'BELLY CAM', ['mcaut', 'pump', 'doors', 'intake', 'auto'], 2.8),
   // Glass cockpit: copilot PFD and hover page, standby instruments, the centre display (hook camera over
@@ -923,7 +926,7 @@ export class InstrumentPanel {
     if (page === 'pfd') { this.pagePfd(g, W, H, F); return; }
     g.fillStyle = '#04090d'; g.fillRect(0, 0, W, H);
     if (page === 'hoverLoad' || page === 'hoverTank') {
-      this.pageTitle(g, W, page === 'hoverTank' ? 'HOVER · TANK' : 'HOVER · HOOK', F);
+      this.pageTitle(g, W, page === 'hoverTank' ? 'HOVER · TANK' : this.kind === 'kmax' ? 'HOVER · TONGS' : 'HOVER · HOOK', F);
       this.hoverMap(g, 10, 60, W - 20, 500, F, M, h, sim);
       this.flightRow(g, 0, 566, W, F);
       const y0 = 690;
@@ -1015,7 +1018,9 @@ export class InstrumentPanel {
     // Free bags (and the bucket) waiting to be picked up.
     const carried = new Set();
     for (const ld of M.loads) carried.add(`${ld.x}|${ld.z}`);
-    const items = sim.cargoItems ? sim.cargoItems() : [];
+    const items = this.kind === 'kmax'
+      ? (sim.sugar?.cubes || []).filter(it => it !== sim.sugar.held && !it.cup).map(it => ({ pos: it.track.currP }))
+      : sim.cargoItems ? sim.cargoItems() : [];
     for (const b of items) {
       if (b.retiring || (b.attach && b.attach.kind === 'heli') || !b.pos) continue;
       const [mx, my] = map(b.pos.x, b.pos.z);
@@ -1122,6 +1127,11 @@ export class InstrumentPanel {
     const what = ld.vessel ? (ld.vessel.isBowl ? 'MILK' : 'TEA') : ld.aboveWhat;
     if (ld.depthFt > 0) out.push([`${fmtFt(ld.depthFt)} FT IN ${what}`, C.cyan]);
     else if (ld.aboveFt !== null) out.push([`${fmtFt(ld.aboveFt)} FT OVER ${what}`, ld.aboveFt < 2 ? C.amber : C.white]);
+    if (ld.cube) {
+      out.push(['SUGAR  2.5 G', C.white]);
+      if (ld.vessel && !ld.vessel.isBowl) out.push([Number((ld.vessel.sugar || 0).toFixed(1)) + ' IN CUP', C.green]);
+      return out;
+    }
     if (ld.bucket) out.push([`FULL ${Math.round(ld.fill * 100)}%`, ld.fill > 0.05 ? C.white : C.grey]);
     else {
       out.push([`STEEP ${fmtTime(ld.steepT)}`, ld.immersion > 0.03 ? C.cyan : C.grey]);
@@ -1133,17 +1143,17 @@ export class InstrumentPanel {
 
   loadBlock(g, x, y, w, hgt, ld, M) {
     g.strokeStyle = '#2b3338'; g.lineWidth = 3; roundRect(g, x, y, w, hgt, 12); g.stroke();
-    text(g, 'HOOK', x + 20, y + 34, 28, C.grey, { align: 'left', weight: 700 });
+    text(g, this.kind === 'kmax' ? 'TONGS' : 'HOOK', x + 20, y + 34, 28, C.grey, { align: 'left', weight: 700 });
     if (!ld) {
-      text(g, M.cand ? 'LOOP IN REACH' : 'EMPTY', x + w / 2, y + hgt / 2 + 14, 44, M.cand ? C.amber : C.dim, { weight: 700 });
+      text(g, M.cand ? (this.kind === 'kmax' ? 'CUBE IN REACH' : 'LOOP IN REACH') : 'EMPTY', x + w / 2, y + hgt / 2 + 14, 44, M.cand ? C.amber : C.dim, { weight: 700 });
       return;
     }
-    text(g, ld.bucket ? 'BUCKET' : 'TEA BAG', x + w - 20, y + 34, 28, C.green, { align: 'right', weight: 700 });
+    text(g, ld.cube ? 'SUGAR' : ld.bucket ? 'BUCKET' : 'TEA BAG', x + w - 20, y + 34, 28, C.green, { align: 'right', weight: 700 });
     const gw = w * 0.3;
     this.dipGauge(g, x + 16, y + 56, gw, hgt - 70, ld);
     const lines = this.loadLines(ld);
     lines.forEach(([s, col], i) => text(g, s, x + gw + 40, y + 82 + i * 46, i === 0 ? 36 : 32, col, { align: 'left', weight: 700 }));
-    if (!ld.bucket && ld.vessel && !ld.vessel.isBowl) {
+    if (!ld.cube && !ld.bucket && ld.vessel && !ld.vessel.isBowl) {
       // Brew strength bar under the text.
       const bx = x + gw + 40, by = y + hgt - 34, bw = w - gw - 64;
       g.fillStyle = '#132026'; g.fillRect(bx, by, bw, 18);

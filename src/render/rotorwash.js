@@ -13,7 +13,7 @@ const MIST = new THREE.Color(0.97, 0.96, 0.94);
 const TWO_PI = Math.PI * 2;
 // Blade count and a visual turn rate per aircraft. The real blade-passage rate of a tiny rotor is far
 // above the frame rate; these keep the pounding readable (rings at 14-18 Hz) instead of aliasing.
-const ROTOR = { micro: { nb: 2, hz: 8 }, chinook: { nb: 3, hz: 5 }, skycrane: { nb: 6, hz: 2.6 } };
+const ROTOR = { kmax: { nb: 2, hz: 6 }, micro: { nb: 2, hz: 8 }, chinook: { nb: 3, hz: 5 }, skycrane: { nb: 6, hz: 2.6 } };
 const PROBE = Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * TWO_PI), Math.sin(i / 6 * TWO_PI)]);
 
 // Where a rotor wake meets liquid: the cups, the milk crock and the bird bath (each a vessel with its own

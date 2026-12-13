@@ -12,10 +12,10 @@ try {
   if (process.argv.includes('--source-css')) await page.addStyleTag({ content: fs.readFileSync('src/styles.css', 'utf8') });
   for (const [width, height] of [[320, 568], [390, 844], [430, 932], [844, 390], [1024, 768]]) {
     await page.setViewportSize({ width, height });
-    for (const aircraft of ['micro', 'chinook', 'skycrane']) {
+    for (const aircraft of ['micro', 'chinook', 'skycrane', 'kmax']) {
       const issues = await page.evaluate((aircraft) => {
         const H = window.__helicoptea;
-        H.setAircraft(aircraft); H.input.setTouchMode(aircraft === 'skycrane', aircraft !== 'skycrane');
+        H.setAircraft(aircraft); H.input.setTouchMode(aircraft === 'skycrane', aircraft !== 'skycrane' && aircraft !== 'kmax');
         const boxes = [...document.querySelectorAll('.touch-btn')].filter((b) => b.getClientRects().length).map((b) => ({ name: b.className, r: b.getBoundingClientRect() }));
         const issues = [];
         for (let i = 0; i < boxes.length; i++) {

@@ -26,6 +26,7 @@ export const LOOK_MODES = new Set(['cockpit']);
 // locked: rigid chase offset [up, back] and its downward aim.
 export const MOUNTS = {
   micro: { bolt: [0.041, -0.016, -0.012], boltTilt: [0.05, 0.2], locked: [0.085, 0.3], lockedPitch: -0.2 },
+  kmax: { bolt: [0.036, -0.011, -0.014], boltTilt: [0.03, 0.18], locked: [0.103, 0.355], lockedPitch: -0.23 },
   chinook: { bolt: [0.047, -0.004, -0.014], boltTilt: [0.03, 0.14], locked: [0.12, 0.42], lockedPitch: -0.2 },
   skycrane: { bolt: [0.028, -0.012, -0.024], boltTilt: [-0.04, 0.18], locked: [0.12, 0.42], lockedPitch: -0.2 },
 };

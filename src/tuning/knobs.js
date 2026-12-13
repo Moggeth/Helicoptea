@@ -10,8 +10,7 @@
 //
 // clip.scenario names a scripted flight in preview.js; both sides fly the same inputs from the same pose.
 
-export const AIRCRAFT = ['micro', 'chinook', 'skycrane'];
-export const AIRCRAFT_LABEL = { micro: 'Micro heli', chinook: 'Chinook', skycrane: 'Skycrane' };
+export { AIRCRAFT_IDS as AIRCRAFT, AIRCRAFT_NAMES as AIRCRAFT_LABEL } from '../sim/aircraft.js';
 
 export const GROUPS = [
   { id: 'dot', label: 'Moving a dot', blurb: 'Momentum, drag and power: how the aircraft carries speed and climbs.' },
@@ -22,7 +21,9 @@ export const GROUPS = [
   { id: 'assist', label: 'Flight Assist', blurb: 'Only matters with Flight Assist on.' },
 ];
 
-const all = (paths) => ({ micro: paths.micro || [], chinook: paths.chinook || [], skycrane: paths.skycrane || [] });
+const all = (paths) => ({ micro: paths.micro || [], chinook: paths.chinook || [], skycrane: paths.skycrane || [],
+  // Same controller as the micro, with its own airframe and assist settings.
+  kmax: (paths.micro || []).map(p => 'kmax.' + p.replace(/^heli\./, '')) });
 
 export const KNOBS = [
   // ---------------------------------------------------------------- moving a dot

@@ -13,7 +13,7 @@ const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
 const f3 = (x) => Number(x).toFixed(3);
 
-for (const aircraft of ['micro', 'chinook', 'skycrane']) {
+for (const aircraft of ['micro', 'chinook', 'skycrane', 'kmax']) {
   const sim = new Sim({ aircraft });
   const ended = [];
   const input = { source: 'gamepad', kb: { pitch: 0, roll: 0, yaw: 0, collective: 0 }, gp: { pitch: 0.1, roll: 0, yaw: 0, collective: 0.5 }, touch: { pitch: 0, roll: 0, yaw: 0, collective: 0 }, raw: { axes: [0.01, -0.6, 0.12, 0], buttons: Array(17).fill(0) } };
@@ -51,6 +51,7 @@ for (const aircraft of ['micro', 'chinook', 'skycrane']) {
   const props = [...fl.entities.values()].filter((e) => e.kind === 'prop');
   const keysPerBag = bags.reduce((s, e) => s + e.keys.n, 0) / Math.max(1, bags.length);
   check(`${aircraft}: bags and props tracked, still things barely keyed`, bags.length === sim.bags.length && props.length >= 4 && keysPerBag < fl.n, `${bags.length} bags (${keysPerBag.toFixed(0)} keys each of ${fl.n} samples), ${props.length} props`);
+  if (aircraft === 'kmax') check('K-MAX tongs and cubes keyframed', fl.entities.get('tongs')?.keys.n > 10 && fl.entities.get('prop:sugar5')?.kind === 'sugar');
   if (aircraft === 'skycrane') check('skycrane: snorkel hose keyframed', [...fl.entities.values()].some((e) => e.kind === 'hose' && e.keys.n > 10));
 
   // Crash: wreckage keyed with its part names; recording stops 10 s after; restart ends the flight.

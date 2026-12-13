@@ -31,13 +31,14 @@ export const CRASH_KINDS = { impact: 'impact', 'rotor strike': 'shatter', 'tail 
 
 const FALL_SPEED = 2.0, FALL_BELOW = -0.35; // hitting at this speed down at floor or garden level is a long fall
 const MICRO_TAIL = { hub: [-0.006, 0.026, 0.152], r: 0.0172 };
-const CABIN = { micro: ['fuselage', 'tailBoom'], chinook: ['noseCab', 'cabin', 'aftCabin'], skycrane: ['cockpit', 'spine', 'engines'] };
+const CABIN = { kmax: ['cockpit', 'fuselage'],  micro: ['fuselage', 'tailBoom'], chinook: ['noseCab', 'cabin', 'aftCabin'], skycrane: ['cockpit', 'spine', 'engines'] };
 const Y = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _w = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
 // Rotor geometry per aircraft (body frame): hubs, spin direction about body Y, which rotor each blade is on.
 export function rotorsOf(type) {
+  if (type === 'kmax') return CFG.kmax.hubs.map((hub, i) => ({ hub, dir: i ? -1 : 1, cant: i ? -CFG.kmax.cant : CFG.kmax.cant }));
   if (type === 'chinook') return CFG.chinook.hubs.map((h, i) => ({ hub: h, dir: i ? -1 : 1 }));
   if (type === 'skycrane') return [{ hub: CFG.skycrane.hub, dir: 1 }];
   return [{ hub: CFG.heli.rotorHubOffset, dir: 1 }];
@@ -218,7 +219,9 @@ export class Damage {
     const T = s.tail ? tailOf(heli.type) : null;
     const hubL = T ? T.hub : rotorsOf(heli.type)[s.rotor].hub;
     const hub = _b.set(...hubL).applyQuaternion(heli.quat).add(heli.pos);
-    const axis = T ? _c.set(1, 0, 0).applyQuaternion(heli.quat) : _c.copy(heli.up);
+    const cant = T ? 0 : rotorsOf(heli.type)[s.rotor].cant;
+    const axis = T ? _c.set(1, 0, 0).applyQuaternion(heli.quat)
+      : cant ? _c.set(-Math.sin(cant), Math.cos(cant), 0).applyQuaternion(heli.quat) : _c.copy(heli.up);
     const pr = other.projectPoint({ x: hub.x, y: hub.y, z: hub.z }, false);
     const t = pr ? pr.point : other.translation();
     _a.set(t.x, t.y, t.z).sub(hub);
@@ -265,7 +268,8 @@ export class Damage {
     const parts = [];
     const wreckId = sim.wreckCount + 1;
     const hubW = new THREE.Vector3(...R.hub).applyQuaternion(heli.quat).add(heli.pos);
-    const omega = heli.rotorSpeed * (heli.type === 'micro' ? 52 : heli.type === 'chinook' ? 30 : 26); // rad/s, as drawn
+    const axis = R.cant ? new THREE.Vector3(-Math.sin(R.cant), Math.cos(R.cant), 0).applyQuaternion(heli.quat) : heli.up;
+    const omega = heli.rotorSpeed * (heli.type === 'micro' ? 52 : heli.type === 'chinook' ? 30 : heli.type === 'kmax' ? CFG.kmax.omega : 26); // rad/s, as drawn
     for (const part of heli.def.parts) {
       if (!part.blade || bladeRotor(part) !== i || heli.shed.has(part.name)) continue;
       const pose = bladeLocal(heli, part);
@@ -273,9 +277,9 @@ export class Damage {
       const wq = heli.quat.clone().multiply(pose.quat);
       const r = wp.clone().sub(hubW);
       // Tip speed at mid-span, tangential to the disc (blades leave on the tangent, like a sling).
-      const tang = new THREE.Vector3().crossVectors(heli.up, r).multiplyScalar(R.dir * omega * 0.55);
+      const tang = new THREE.Vector3().crossVectors(axis, r).multiplyScalar(R.dir * omega * 0.55);
       const v = heli.vel.clone().add(new THREE.Vector3().crossVectors(w, wp.clone().sub(heli.pos))).add(tang).addScaledVector(heli.up, 0.3 + Math.random() * 0.4);
-      const ang = heli.up.clone().multiplyScalar(R.dir * omega * (0.5 + Math.random() * 0.4));
+      const ang = axis.clone().multiplyScalar(R.dir * omega * (0.5 + Math.random() * 0.4));
       const d = sim.spawnDebris(part, wp, wq, v, ang, wreckId);
       d.smoke = 0;
       sim.debris.push(d);
@@ -336,7 +340,8 @@ export class Damage {
         if (D.shed & (1 << i) || heli.rotorSpeed < 0.4) continue;
         for (let k = 0; k < 6; k++) {
           const a = heli.rotorPhase + k * Math.PI / 3, R = heli.def.rotorRadius * 0.92;
-          _a.set(rotors[i].hub[0] + Math.cos(a) * R, rotors[i].hub[1], rotors[i].hub[2] + Math.sin(a) * R).applyQuaternion(heli.quat).add(heli.pos);
+          const { hub, cant = 0 } = rotors[i], dx = Math.cos(a) * R;
+          _a.set(hub[0] + dx * Math.cos(cant), hub[1] + dx * Math.sin(cant), hub[2] + Math.sin(a) * R).applyQuaternion(heli.quat).add(heli.pos);
           const ex = _a.x - c.x, ez = _a.z - c.z;
           if (ex * ex + ez * ez < r2 && _a.y < c.waterY + 0.001 && _a.y > c.waterY - 0.02) {
             D.wear[i] = Math.min(1, D.wear[i] + dt * DAMAGE.teaWear);

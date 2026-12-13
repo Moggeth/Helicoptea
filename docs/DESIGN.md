@@ -157,7 +157,7 @@ Grass is excluded from AO and casts no shadows; it receives them only on high. G
 
 Everything you can see in the house and garden is solid now, down to the curtains, picture frames, clock, fridge, radio, the sill plant's leaves, the herbs in the pots and the roses on the arch (the arch posts are fattened to take them in). The roof, gables, soffits and a chimney stack are solid too, and the play space is boxed by invisible walls behind the fences, in front of the house and a lid 8 m up.
 
-**Loose props** sit in the debris collision group: the helicopter, bags and wreckage push them about, but touching one never counts as a crash or a rotor strike. Napkins on both tables catch the air as flat plates (pressure on the face, skin friction, and a capped lift while they lie on something) and get blown off by a take-off right next to them. Sugar cubes, the teaspoon, the top two biscuits and a watering can just get knocked about. Forces are cleared every step (Rapier keeps user forces until reset) and capped at a few times the prop's weight. Props sleep when still. On touch devices and the low tier (`quality.liteProps`) only the napkins and spoon are loose.
+**Loose props** sit in the debris collision group: the helicopter, bags and wreckage push them about, but touching one never counts as a crash or a rotor strike. Napkins on both tables catch the air as flat plates (pressure on the face, skin friction, and a capped lift while they lie on something) and get blown off by a take-off right next to them. Sugar cubes, the teaspoon, the top two biscuits and a watering can just get knocked about. Forces are cleared every step (Rapier keeps user forces until reset) and capped at a few times the prop's weight. Props sleep when still. On touch devices and the low tier (`quality.liteProps`) the napkins, spoon and sugar cubes stay loose.
 
 **Swinging things**: the pendant lamp is a rigid pendulum on a ball joint under the ceiling (0.35 kg shade, solid enough that a rotor strike on it is a crash) and the toy-plane mobile is a light one (a bump only). Both feel the air around them, including the inflow drawn down through a rotor hovering beneath them; the rotor's swirl sets the mobile turning.
 
@@ -197,6 +197,22 @@ GTAO (Three.js `GTAOPass`) with a 12 cm world radius, tuned for the miniature sc
 ## Helicopter model ([src/render/heliModel.js](../src/render/heliModel.js))
 
 A serious, scale-accurate light utility helicopter (single turbine, two-blade teetering rotor, skid gear), deliberately realistic against the cosy setting. The fuselage is lofted from superellipse sections with a flat floor, true glazing (windscreen, chin windows, door windows), a cabin lining, seats, instrument panel and a pilot. It has an engine fairing with intakes and exhausts, a tapered boom with stripes and registration, a stabiliser with endplates and nav lights, a swept fin and ventral fin with tail skid, and a tail rotor with gearbox. The skids have arched cross tubes and upturned toes, and the rotor head has a swashplate, pitch links and grips. A navy/white/red livery has panel lines, rivets (bump map) and a blinking beacon. Each part's static meshes are merged by material to keep draw calls low. Lower quality tiers use fewer loft segments.
+
+## K-MAX and sugar
+
+The 52 g scale model in [kmax.js](../src/sim/kmax.js) uses the same net thrust and torque controller as the micro with separate inertia, damping and assist settings. The two opposing shafts share a single phase with a quarter-turn offset. Each has a tilted strike sensor, wake, two detachable blades and its own blade-pass sound. Lift is split equally for wash and damage. This is a simplified flight model.
+
+The exterior in [kmaxModel.js](../src/render/kmaxModel.js) uses metres, +Y up and -Z forward. Including the blur rings, the assembled airframe has 69 meshes and 11,372 triangles before effects. The pilot sits on centre with a downward view past the low panel. [kmaxView.js](../src/render/kmaxView.js) places the cable and jaws independently of the airframe. The tip is the cube centre, the pivot eye sits 30 mm above and the jaws close from 38 mm to 16 mm. A dropped cube retains its momentum.
+
+[Sugar](../src/sim/sugar.js) uses the five existing-style loose prop bodies on all tiers. An empty pair of tongs automatically aligns within 36 mm horizontally and 35–165 mm below the belly, with priority for the top of a stack. The jaws and slack cable are visual. A Rapier rope connects a gripped cube to the belly and transmits its weight. The controller resists drift strongly in neutral, so the scripted pilot compensates when approaching a small target. The first uncorrected test stopped 73 mm short of the stack. Avoid increasing pickup range to compensate for a test pilot.
+
+Each cup holds its own dissolved amount independent of brew and milk. The recorder saves the grip, tong alignment and each cube's remaining size, along with pickup, release, splash and dissolve events. A change of aircraft frees the line while dissolution continues. A full reset restores the props and cup quantities.
+
+### K-MAX checks
+
+Run `node tests/kmax-checks.mjs` for the full simulated flight. Build with `npm run build -- --outDir scratch/kmax-qa`, then use `node tests/run-e2e.mjs kmax mobile-audit touch-layout tuning --port 4377 --outDir scratch/kmax-qa` with an unused port. Set `KMAX_CAPTURE=1` for extra in-engine camera angles under `test-results/kmax/`. The browser test stages the initial hover and cup approach to isolate the controls. Use the headless test for navigation.
+
+A timing miss on a loaded Windows host can vary even after closing the test browser. On 13 December, a paired 960-step Chinook wreckage probe averaged 0.829 ms on the previous build and 0.821 ms with the fourth aircraft. Debris populations varied, so use these only to diagnose contention. Run the normal strict CPU checks separately from browser workloads and preserve individual suite logs in ignored `logs/reviews/`. For an early stop in `npm run check`, run the remaining commands from the package script individually to retain coverage.
 
 ## Aircraft life ([src/render/aircraftFx.js](../src/render/aircraftFx.js))
 

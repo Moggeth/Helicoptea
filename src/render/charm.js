@@ -446,7 +446,13 @@ export function buildCharm(scene, quality, kitchen, sim) {
     time += dt;
     const P = sim2.props;
     // Loose props.
-    for (const [it, m] of propMeshes) { it.track.sample(1, m.position, m.quaternion); }
+    for (const [it, m] of propMeshes) {
+      it.track.sample(1, m.position, m.quaternion);
+      if (it.melt != null) {
+        m.visible = !it.wait;
+        m.scale.setScalar(Math.cbrt(1 - it.melt));
+      }
+    }
     // Apples come and go.
     const seen = new Set();
     for (const a of P.apples) {

@@ -51,6 +51,24 @@ export const CFG = {
     integMax: 1.4,
   },
 
+  // K-MAX. The two canted rotors share a drive. Their lateral forces cancel
+  // in trim, so the flight controller works with net vertical thrust.
+  kmax: {
+    mass: 0.052, inertia: [1.6e-4, 1.9e-4, 1.1e-4],
+    rotorRadius: 0.119, rotorHubOffset: [0, 0.052, 0], omega: 38,
+    hubs: [[-0.016, 0.052, 0], [0.016, 0.052, 0]], cant: 0.215,
+    hookOffset: [0, -0.022, 0], skidDrop: 0.040,
+    thrustToWeight: 1.85, thrustLag: 0.043, spoolTime: 0.28,
+    dragPlane: 0.032, dragAxial: 0.095, dragQuad: 0.071,
+    angDamp: [6.5e-4, 4e-4, 5e-4], cyclicTorque: 0.0021, yawTorque: 0.00155,
+    collectiveRate: 0.22, idleCollective: 0.12,
+    assist: {
+      maxTilt: 0.19, tiltSlew: 1.02, tiltKp: 146, tiltKd: 17, torqueLimit: 1.7,
+      driftDamping: 0.27, driftTiltMax: 0.13, yawRate: 1.8, yawKp: 10,
+      climbRate: 0.36, sinkRate: 0.27, vKp: 10, vKi: 2.1, integMin: -0.5, integMax: 1.1,
+    },
+  },
+
   cargo: {
     ropeLength: 0.15,
     ropeSegments: 14,

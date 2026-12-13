@@ -555,6 +555,7 @@ async function boot() {
 
   const AIRCRAFT_TOASTS = {
     micro: 'Micro heli: 24 g, nimble, one hook',
+    kmax: 'K-MAX · Find the sugar cubes beside the bowl',
     chinook: 'Chinook: tandem rotors, three hooks, the biscuit run',
     skycrane: 'Skycrane: snorkel the milk up, drop it through the belly doors',
   };
@@ -588,9 +589,9 @@ async function boot() {
   function setAircraft(id) {
     if (!AIRCRAFT_IDS.includes(id)) return;
     store.set('aircraft', id);
-    updatePicker();
     if (sim.aircraft === id) return;
     sim.setAircraft(id);
+    updatePicker();
     // Its cockpit is built, painted and compiled now, not the first time the view opens (desktops: phones
     // keep their GPU memory for the aircraft in use and paint the panel on first use, as before).
     if (!stepped) { cockpit.prepare(id); warmCockpit(id); }
@@ -787,6 +788,12 @@ async function boot() {
 
   function loadReadout() {
     const hh = sim.heli;
+    if (sim.sugar.active) {
+      if (sim.sugar.candidate()) return 'Cube in reach';
+      const p = sim.sugar.tip, o = heightOver(p.x, p.y - 0.008, p.z);
+      const name = sim.sugar.held ? 'Cube' : 'Tongs';
+      return o ? `${name} · ${Math.max(0, o.d * 100).toFixed(1)} cm above ${o.what}` : name;
+    }
     if (hh && hh.type === 'skycrane' && hh.tank) {
       // The skycrane's camera watches the snorkel and belly doors: tank level and where the intake is.
       const TK = hh.tank, hose = hh.hose;
@@ -825,6 +832,7 @@ async function boot() {
   const picker = $('aircraft-pick');
   for (const b of picker.querySelectorAll('[data-aircraft]')) b.insertAdjacentHTML('afterbegin', AIRCRAFT_ICONS[b.dataset.aircraft]);
   function updatePicker() {
+    document.body.classList.toggle('sugar-run', sim.aircraft === 'kmax');
     for (const b of picker.querySelectorAll('button')) {
       const on = b.dataset.aircraft === sim.aircraft;
       b.classList.toggle('on', on);
@@ -928,7 +936,8 @@ async function boot() {
     const hh = sim.heli;
     const c = sim.carriedCargo();
     let p = null;
-    if (c.length) { p = c[0].pos; for (const b of c) if (b.pos.y < p.y) p = b.pos; } else if (hh.type === 'skycrane' && hh.hose && hh.hose.length > 0.03) p = hh.hose.headWorld;
+    if (c.length) { p = c[0].pos; for (const b of c) if (b.pos.y < p.y) p = b.pos; } else if (sim.sugar.active) p = sim.sugar.tip;
+    else if (hh.type === 'skycrane' && hh.hose && hh.hose.length > 0.03) p = hh.hose.headWorld;
     else p = hh.hookWorlds[hh.hookWorlds.length === 3 ? 1 : 0];
     let ring = null;
     if (p) {
@@ -942,7 +951,7 @@ async function boot() {
     }
     boltState.readT -= dt;
     if (boltState.readT <= 0) { boltState.readT = 0.1; boltState.text = loadReadout(); }
-    hud.setBolt({ t: boltState.t, ring, text: boltState.text, mount: { micro: 'RIGHT SKID', chinook: 'RIGHT SPONSON', skycrane: 'TANK RAIL' }[hh.type] || 'MOUNT' });
+    hud.setBolt({ t: boltState.t, ring, text: boltState.text, mount: { micro: 'RIGHT SKID', chinook: 'RIGHT SPONSON', skycrane: 'TANK RAIL', kmax: 'RIGHT STRUT' }[hh.type] || 'MOUNT' });
   }
 
   // ---------------------------------------------------------------- main loop
@@ -1012,12 +1021,12 @@ async function boot() {
     hud.updateController();
     hud.setMouse(input.mouseView(), started && !paused && !input.menuMode);
     if (input.attachBtn) {
-      const cand = sim.attachCandidate();
+      const cand = sim.sugar.active ? sim.sugar.candidate() : sim.attachCandidate();
       if (!!cand !== input.attachBtn.classList.contains('ready') && cand) buzz(12);   // a loop just came in reach
       input.attachBtn.classList.toggle('ready', !!cand);
-      input.attachBtn.classList.toggle('idle', !cand && !sim.carriedCargo().length);
+      input.attachBtn.classList.toggle('idle', !cand && !sim.sugar.held && !sim.carriedCargo().length);
       input.touchRoot.classList.toggle('down', crashShown);   // nothing to press after a crash but Restart
-      input.attachBtn.querySelector('.lbl').textContent = !cand && sim.carriedCargo().length ? 'Drop' : 'Hook';
+      input.attachBtn.querySelector('.lbl').textContent = sim.sugar.active ? (sim.sugar.held ? 'Drop' : 'Grab') : !cand && sim.carriedCargo().length ? 'Drop' : 'Hook';
       const bk = sim.milk.bucket, carried = sim.carriedCargo(), carryingBucket = !!(bk && carried.includes(bk));
       input.setTouchMode(sim.aircraft === 'skycrane', carryingBucket, carried.some((b) => b.isBiscuit));
       input.pourBtn.classList.toggle('empty', carryingBucket && bk.vol < 1e-7);
@@ -1065,6 +1074,9 @@ async function boot() {
         if (fp.wasLive) { fp.crashT = 0.42; fp.flash = 1; }
         if (input.source === 'gamepad') hud.focusFirst();
       }
+      if (e.type === 'sugarGrab') hud.toast('Got one! Lift gently', 1.5);
+      if (e.type === 'sugarDrop' && e.reason === 'slip') hud.toast('The cube slipped! Ease off sooner', 2);
+      if (e.type === 'sugarSplash') hud.toast(`Plonk! Sugar dissolving in ${e.cup.name}`, 2);
       if (e.type === 'rotorShatter') cinema.strike(0.5);
       if (e.type === 'tailStrike') { cinema.strike(0.3); hud.toast('Tail rotor gone: lower the collective to slow the spin', 3.5); }
       if (e.type === 'restart') { if (stageKind) stageT = 1.2; cinema.reset(); crashShown = false; hud.hideCrash(); fp.crashT = 0; fpRig.reset(); fpRig.lookYaw = fpRig.lookPitch = 0; }
@@ -1084,9 +1096,9 @@ async function boot() {
       for (const e of events) {
         if (e.type === 'crash') input.pads.rumble(1, 0.8, 450, 3);
         else if (e.type === 'bump') input.pads.rumble(Math.min(0.6, e.dv * 0.5), 0.3, 90);
-        else if (e.type === 'attach') input.pads.rumble(0, 0.35, 50);
-        else if (e.type === 'release') input.pads.rumble(0, 0.25, 40);
-        else if (e.type === 'splash' || e.type === 'bucketSplash') input.pads.rumble(0.1, Math.min(0.5, 0.15 + e.speed * 0.4), 90);
+        else if (e.type === 'attach' || e.type === 'sugarGrab') input.pads.rumble(0, 0.35, 50);
+        else if (e.type === 'release' || e.type === 'sugarDrop') input.pads.rumble(0, 0.25, 40);
+        else if (e.type === 'splash' || e.type === 'sugarSplash' || e.type === 'bucketSplash') input.pads.rumble(0.1, Math.min(0.5, 0.15 + e.speed * 0.4), 90);
         else if (e.type === 'rotorTick') input.pads.rumble(e.harmless ? 0.05 : 0.25, e.harmless ? 0.1 : 0.4, 30);
         else if (e.type === 'rotorShatter') input.pads.rumble(0.9, 1, 320, 2);
         else if (e.type === 'tailStrike') input.pads.rumble(0.4, 0.8, 200, 2);
@@ -1100,7 +1112,7 @@ async function boot() {
     const rd = started && !paused ? frameDt : 0;
     view.update(alpha, rd * runSpeed, camera); // world effects share the world's clock (slow motion too)
     const heading = sim.heli ? sim.heli.heading() : camRig.yaw;
-    camRig.sizeScale += (({ chinook: 1.45, skycrane: 1.55 }[sim.aircraft] || 1) - camRig.sizeScale) * Math.min(1, rd * 3);
+    camRig.sizeScale += (({ chinook: 1.45, skycrane: 1.55, kmax: 1.22 }[sim.aircraft] || 1) - camRig.sizeScale) * Math.min(1, rd * 3);
     const look = input.takeLook();
     // Free look springs back to the front once every look control is let go, after a beat so a quick
     // re-grab carries on from where it was (Camera tab: Look springs back).
@@ -1123,7 +1135,7 @@ async function boot() {
     // Rigid rigs need an airframe; after a crash they hand over to the chase camera.
     let rig = null;
     if (!fpView && started && sim.heli) {
-      const hh = sim.heli, carrying = sim.carriedCargo().length > 0;
+      const hh = sim.heli, carrying = !!sim.sugar.held || sim.carriedCargo().length > 0;
       if (mode === 'bolt') rig = cam.boltRig.update(wd, hh, view.heliPos, view.heliQuat, hh.type, fp.vibration);
       else if (mode === 'locked') rig = cam.locked.update(wd, hh, view.heliPos, view.heliQuat, hh.type, camRig.sizeScale, cam.feel, carrying, sim, orbit);
     }
@@ -1165,7 +1177,7 @@ async function boot() {
       camRig.dip = depth.dip;
       // The skycrane's snorkel is its load: with the dipping camera on, frame the intake as well.
       const hh = sim.heli, hoseOut = depth.settings.dipCam && hh && hh.type === 'skycrane' && hh.hose.length > 0.06;
-      const cargoFocus = sim.carriedCargo().length ? view.bagPosCarried : hoseOut ? view.skycrane.curvePts[view.skycrane.curvePts.length - 1] : null;
+      const cargoFocus = sim.sugar.active ? sim.sugar.tip : sim.carriedCargo().length ? view.bagPosCarried : hoseOut ? view.skycrane.curvePts[view.skycrane.curvePts.length - 1] : null;
       camRig.update(Math.max(rd, 1e-4), camTarget, heading, cargoFocus, sim);
     }
     if (fpView || rig) {
@@ -1231,7 +1243,7 @@ async function boot() {
     if (started && !paused) flow.update(frameDt * worldSpeed);
     if (started && !paused) tutorial.update(frameDt);
     if (!sim.assist && h) {
-      const extra = sim.carriedCargo().reduce((m, b) => m + b.mass, 0);
+      const extra = sim.sugar.mass + sim.carriedCargo().reduce((m, b) => m + b.mass, 0);
       hud.setCollective(h.collective, Math.min(1, (h.def.mass + extra) / (h.def.mass * h.def.thrustToWeight)));
     }
     hud.updateBrew(view.projectCups(camera, vw, vh), flow.steepTimers);
@@ -1262,7 +1274,7 @@ async function boot() {
     if (wantLoadCam) {
       const hooks = h.def.hooks;
       // The skycrane's camera sits under the front of the tank, between the snorkel and the doors.
-      const mount = h.type === 'skycrane' ? [0.004, -0.0335, -0.012] : hooks[hooks.length === 3 ? 1 : 0];
+      const mount = h.type === 'kmax' ? [0.006, -0.025, 0] : h.type === 'skycrane' ? [0.004, -0.0335, -0.012] : hooks[hooks.length === 3 ? 1 : 0];
       loadCam.update(view.heliPos, view.heliQuat, mount, heading);
       const world = kitchen.garden.world;
       if (world) world.inset(loadCam.camera, loadCam.camera.far);
@@ -1273,7 +1285,7 @@ async function boot() {
     cockpit.setPipRect(rect, vw, vh);
     fp.readT -= frameDt;
     if (showPip && fp.readT <= 0) { fp.readT = 0.1; fp.readText = loadReadout(); }
-    hud.setLoadCam(rect, fp.readText, h && h.type === 'skycrane' ? 'BELLY CAM' : 'HOOK CAM');
+    hud.setLoadCam(rect, fp.readText, sim.sugar.active ? 'TONGS CAM' : h && h.type === 'skycrane' ? 'BELLY CAM' : 'HOOK CAM');
     boltOverlay(cam.eff === 'bolt' && !crashShown, frameDt);
     if (cockpitUpload) { uploadCockpit(cockpitUpload); cockpitUpload = null; }
     post.render();

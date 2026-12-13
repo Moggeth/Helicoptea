@@ -19,9 +19,20 @@ Three.js (r169) for rendering, Rapier 3D (0.14, WASM) for rigid bodies and conta
 
 On first launch the game offers a short guided flight (or **Pause → Guided first flight** any time; `?lesson=1` starts it straight away). It teaches one thing at a time in the real kitchen and waits until you have actually done each: lift off on the sprung lift stick, hover, tilt and drift, turn, build speed and stop against the momentum, land, hook a bag and steep it, hook and fill the milk bucket and pour, then switch Flight Assist off and hover by hand, and try the cameras. Each step is a big card with a few large words, a small looping picture of the skill and a picture of the control that does it (the key, the stick on the pad or phone, the mouse, or the X56 throttle and stick), taken from your own bindings; it changes the moment you pick up another device. A bar fills while you hold a hover. The ✕ on the card ends the lesson. See `src/game/tutorial.js` and `tests/tutorial-checks.mjs`.
 
-## Three aircraft
+## Four aircraft
 
-Pick on the start screen, in **Pause → Aircraft**, or press **V** in flight (`?aircraft=chinook` in the URL also works; the choice is remembered). The **micro heli** is the nimble single-rotor original. The **Chinook** is a 94 g tandem-rotor heavy lifter: two counter-rotating rotors, no tail rotor, three cargo hooks, much more inertia, and its own breakup. It flies the biscuit run (below). See [docs/DESIGN.md](docs/DESIGN.md#chinook-srcsimchinookjs). The **skycrane** is the milk tanker (below).
+Pick on the start screen, in **Pause → Aircraft**, or press **V** in flight (`?aircraft=chinook` in the URL also works; the choice is remembered). The **micro heli** is the nimble single-rotor original. The **Chinook** is a 94 g tandem-rotor heavy lifter: two counter-rotating rotors, no tail rotor, three cargo hooks, much more inertia, and its own breakup. It flies the biscuit run (below). See [docs/DESIGN.md](docs/DESIGN.md#chinook-srcsimchinookjs). The **skycrane** is the milk tanker. The **K-MAX** carries sugar cubes in suspended tongs.
+
+## K-MAX sugar run
+
+[Fly the K-MAX](https://helicoptea.vercel.app/?aircraft=kmax) or choose the yellow helicopter in the picker. With Flight Assist on, centre the tongs over the five-cube pyramid beside the lidded sugar bowl, between the two kitchen cups. Lower the aircraft until the jaws line up with a cube and the grab prompt appears. The cable length at pickup is the length you fly with.
+
+- Press **Space** or **Enter**, **A** on the default pad, or **Grab** on touch. The tongs use your Hook binding.
+- Lift gently. A fast dash, a hard bank or a wild swing can shake the cube loose. Press **1** for the centre seat and tongs camera, or hold **B** to look down.
+- Press Hook again (**Drop** on touch). Set it down on a stack or drop it into a cup. Each cube dissolves over three simulated seconds and adds one sugar. The brew label shows the amount. A replacement appears by the bowl after two more seconds.
+- **Restart flight** lets go of the load. **Reset sandbox** restores the whole pyramid and clears the cups. Switch aircraft to pick up tea bags or the milk bucket.
+
+See [the flight and sugar notes](docs/DESIGN.md#k-max-and-sugar) for the model, load rules, checks and capture commands.
 
 ## Chinook biscuit run
 
@@ -61,7 +72,7 @@ About thirty more cups are scattered about (a bath rack, a chimney top, the tree
 
 ## From the cockpit
 
-Press **1** (gamepad **L3**, a click of the left stick, or the cockpit icon top right) to fly from the pilot's seat; it also switches from **Pause → Camera**, and `?view=cockpit` in the URL works too. The view is bolted to the airframe, so it rolls and pitches with it; your head sways a little under g, lags sudden rotation, and the airframe buzzes with the rotor (both adjustable in the pause menu, as is the field of view). Each aircraft has its own modelled cockpit: a Bell-style cabin with analogue instruments for the micro heli, a two-pilot CH-47F-style glass cockpit with a copilot for the Chinook, and the skycrane's glazed bubble with its copilot beside you. Your hands and feet are on the controls and move with them. Every instrument reads live, in full-size equivalents (a 30 cm hover reads about 30 ft on the radar altimeter, a soaked bag about 400 kg on the hook): ground speed, attitude, height over whatever is below (it names the tea, rim, table or floor), power against the hover bug, heading with the ground track, vertical speed, and a hover display that maps the cups around you with a predicted track two seconds ahead, plus the hook (bag depth, steep time, how strong the cup is) or, on the skycrane, the tank, doors, pump and snorkel.
+Press **1** (gamepad **L3**, a click of the left stick, or the cockpit icon top right) to fly from the pilot's seat; it also switches from **Pause → Camera**, and `?view=cockpit` in the URL works too. The view is bolted to the airframe, so it rolls and pitches with it; your head sways a little under g, lags sudden rotation, and the airframe buzzes with the rotor (both adjustable in the pause menu, as is the field of view). Each aircraft has its own modelled cockpit: a Bell-style cabin with analogue instruments for the micro heli, a two-pilot CH-47F-style glass cockpit with a copilot for the Chinook, the skycrane's glazed bubble with its copilot beside you, and a central seat with a low panel and tongs camera in the K-MAX. Your hands and feet are on the controls and move with them. Every instrument reads live, in full-size equivalents (a 30 cm hover reads about 30 ft on the radar altimeter, a soaked bag about 400 kg on the hook): ground speed, attitude, height over whatever is below (it names the tea, rim, table or floor), power against the hover bug, heading with the ground track, vertical speed, and a hover display that maps the cups around you with a predicted track two seconds ahead, plus the hook (bag depth, steep time, how strong the cup is) or, on the skycrane, the tank, doors, pump and snorkel.
 
 Look around by dragging the mouse (wheel to zoom), holding **L3** and using the right stick (it stops flying while you look; in the chase view it orbits the camera) or the D-pad, or dragging any open part of a touch screen. **U** or **Home** (gamepad **B**, on touch double-tap the open screen) looks ahead again. Look down to see through the chin windows. For dipping, a downward **hook camera** shows the bag or bucket with its height over the tea (on the skycrane it is a belly camera on the snorkel and doors, with the tank level and the intake's height); it appears as an inset (bottom right, or top centre on touch screens) and on the panel display. **Pause → Hook camera** can show it in the chase view too, or hide it. A crash from the cockpit shakes and flashes in the seat, then pulls out to the wreck; restarting puts you back in the seat. See [docs/DESIGN.md](docs/DESIGN.md#cockpit-view-srcrendercockpitjs-srcrendercockpitcamjs).
 
@@ -77,7 +88,7 @@ Hold **B** (or the right mouse button, gamepad **LT** in the default Aim layout,
 
 ## Judging height
 
-Every hanging load (bags, the bucket, the skycrane's intake) casts a soft shadow straight down onto whatever is below it, including the tea, and the shadow tightens and darkens as the load closes on the surface. When a load is right over a cup's opening its rim glints, and with a load low over a cup the chase camera closes in and looks a little more steeply into it. An optional plumb line drops from the lowest load (or the hook) to a small laser dot with the height beside it. Each is a switch in the pause menu (the plumb line starts off). See [docs/DESIGN.md](docs/DESIGN.md#depth-cues-srcrenderdepthcuesjs).
+Every hanging load (bags, the bucket, the skycrane's intake, the K-MAX tongs) casts a soft shadow straight down onto whatever is below it, including the tea, and the shadow tightens and darkens as the load closes on the surface. When a load is right over a cup's opening its rim glints, and with a load low over a cup the chase camera closes in and looks a little more steeply into it. An optional plumb line drops from the lowest load (or the hook) to a small laser dot with the height beside it. Each is a switch in the pause menu (the plumb line starts off). See [docs/DESIGN.md](docs/DESIGN.md#depth-cues-srcrenderdepthcuesjs).
 
 ## Crashes and damage
 
@@ -116,7 +127,7 @@ node tools/trailer/edit.mjs                                    # trailer/helicop
 *Lift stick* (full-up climb, centred settle, full-down drop, load in the centre), *Stick mapping* (deadzone, expo, rates), *Rotor wash* (how hard it blows things about) and *Flight Assist*
 (max tilt, follow, drift catch, climb rate). Hover over (or select) any setting and a short clip plays on the right: the same scripted
 flight, side by side, at the low and high ends of that slider, or **Default vs yours**. The **All aircraft**
-tab sets the world; the **Micro heli**, **Chinook** and **Skycrane** tabs set each aircraft relative to it
+tab sets the world; the **Micro heli**, **Chinook**, **Skycrane** and **K-MAX** tabs set each aircraft relative to it
 (effective value = aircraft base × all aircraft × this aircraft). Everything at ×1 is the game as shipped.
 Changes apply immediately (rotational weight on the next restart) and are remembered in the browser. Each row
 has its own ↺ reset, each group a *Reset group*, and there are presets (*Floaty*, *Snappy acro*), **Export**
@@ -156,6 +167,8 @@ node --test tests/phone-liquid-checks.mjs # phone batch/shader preservation and 
 node tests/perf-liquid.mjs --baseline=4565a40 # seven paired CPU samples per rotor/motion scenario
 node tests/e2e.mjs                   # browser checks against npm run preview (port 4178)
 node tests/e2e.mjs http://localhost:5178/ --headed --only=desktop
+node tests/kmax-checks.mjs           # pad to cup, rotor poses, grip, stacking, slips and resets
+node tests/e2e-kmax.mjs http://127.0.0.1:4375/  # desktop and narrow touch, replay and breakup
 node tests/e2e-chinook.mjs           # Chinook through keyboard, gamepad and touch, picker, breakup
 node tests/e2e-biscuits.mjs          # biscuit stand, winch on G / RT / Dunk, a dunk on screen
 node tests/e2e-milk.mjs              # milk bucket: hook, dip, carry, pour with G / RB / touch, puddles
@@ -306,7 +319,7 @@ connector calls or broaden repository permissions.
 | Chinook: lower the biscuit line (hold; reels in when let go) | G | RT (as far as it is pulled) | Dunk button (shown while carrying a biscuit) |
 | Salvo (latch the bucket valve open) | double-tap G, or Shift+G | two quick RT pulls | double-tap Pour |
 | GoPro, straight down (hold) | B, or the right mouse button | LT (Aim layouts; R3 in Arcade) | GoPro button |
-| Switch aircraft | V (micro, Chinook, skycrane) | Pause menu | Pause menu |
+| Switch aircraft | V (micro, Chinook, skycrane, K-MAX) | Pause menu | Pause menu |
 | Flight Assist | F | Y | Assist switch (top left) |
 | Restart flight | R | Start | ↻ (top right) |
 | Reset sandbox | Shift+R | Pause menu | Pause menu |

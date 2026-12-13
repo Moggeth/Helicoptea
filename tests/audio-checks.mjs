@@ -61,7 +61,7 @@ check('a failed unlock can be retried on a later gesture',retried);
   const views = ['chase', 'cockpit', 'locked', 'bolt'];
   const step = (st) => { ctx.currentTime += 1 / 60; a.setListener(cam); a.updateRotor(st); };
   try {
-    for (const type of ['micro', 'chinook', 'skycrane']) for (const view of views) {
+    for (const type of ['micro', 'chinook', 'skycrane', 'kmax']) for (const view of views) {
       for (let i = 0; i < 20; i++) step({ alive: true, type, view, rotorSpeed: 0.9 + i * 0.005, thrustFrac: i / 20, load: 0.01, agility: 0.5, cushion: 0.5, wear: i > 10 ? 0.4 : 0, tailGone: i > 15, pos: { x: 0, y: 0.1, z: -0.1 * i }, quat: { x: 0, y: 0.1, z: 0, w: 0.995 }, vel: { x: 0.3, y: -0.2, z: -1 }, yaw: 0.6, overLiquid: i % 2 === 0 });
       step({ alive: false, type, view });
     }
@@ -79,6 +79,7 @@ check('a failed unlock can be retried on a later gesture',retried);
     ...['impact', 'shatter', 'spin', 'thrash', 'fall', 'dunk'].flatMap((kind) => ['wood', 'ceramic', 'glass', 'plant', 'fur', 'metal', 'tea', null].map((material) => ({ type: 'crash', kind, material, pos: P, impact: 2, aircraft: 'chinook', scale: 1.6 }))),
     { type: 'rotorShatter', material: 'ceramic', pos: P }, { type: 'tailStrike', pos: P }, { type: 'teaStrike', pos: P },
     { type: 'rotorTick', material: 'glass', pos: P }, { type: 'bump', dv: 0.4, pos: P }, { type: 'touchdown', speed: 0.3, pos: P },
+    { type: 'sugarGrab', pos: P }, { type: 'sugarDrop', pos: P }, { type: 'sugarSplash', speed: 1, pos: P },
     { type: 'scrape', speed: 0.2, pos: P }, { type: 'snatch', speed: 0.5, pos: P }, { type: 'splash', speed: 0.6, pos: P },
     { type: 'bucketSplash', speed: 0.5, pos: P }, { type: 'extract', speed: 0.1, pos: P }, { type: 'drip', cup: {}, pos: P }, { type: 'drip', pos: P },
     { type: 'milkSplash', vol: 1e-7, pos: P }, { type: 'bagHit', dv: 0.4, material: 'ceramic', pos: P }, { type: 'clatter', dv: 1, pos: P },

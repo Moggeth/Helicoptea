@@ -13,8 +13,8 @@ const HIT = {
   fur: [1600, 0.7, 0], paper: [3000, 0.9, 0], tea: [1200, 1, 0], sugar: [2600, 1, 0], apple: [900, 1, 0],
 };
 const R = Math.random;
-const WHINE = { micro: 5600, chinook: 4300, skycrane: 3900 };
-const BPF = { micro: 16.6, chinook: 14.3, skycrane: 24.8 };
+const WHINE = { micro: 5600, chinook: 4300, skycrane: 3900, kmax: 4830 };
+const BPF = { micro: 16.6, chinook: 14.3, skycrane: 24.8, kmax: 12.1 };
 
 // The airframe crumpling: short resonant creaks and tears, and a few panels left ringing.
 function crunch(a, out, s, n = 9) {

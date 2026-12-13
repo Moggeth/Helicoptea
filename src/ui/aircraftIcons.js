@@ -20,6 +20,14 @@ export const AIRCRAFT_ICONS = {
     <path d="M33 13.5h6v7.5h-7Z" fill="#8fb2bc"/>
     <path d="M30 28l-1.5 5M46 28l1.5 5"/>
     <path d="M24 33h29c2 0 3-1 3.5-2.5" stroke-width="1.6"/>`),
+  kmax: SVG(`
+    <path d="M11 4L59 11M14 11L61 4" stroke-width="1.8"/>
+    <path d="M32 7l3 7h3l3-7M26 25l-3 7m24-6 2 6"/>
+    <path d="M5 18L3 8l4 1 4 7 16 1 3-4h14q9 0 10 9 0 6-8 6H33l-8-7Z" fill="#f9ba18"/>
+    <path d="M41 15h4q6 0 7 7l-2 3h-9Z" fill="#3b5964"/>
+    <path d="M17 17l-2 3m7-3-2 4m16-6-4 10m7-10-4 11" stroke="#242529" stroke-width="2"/>
+    <circle cx="23" cy="33" r="2"/><circle cx="49" cy="33" r="2"/>
+    <path d="M36 28v4l-3 4 1 2m2-6 3 4-1 2"/>`),
   // Tandem-rotor transport: long olive body, tall aft pylon, two rotors, sponson, wheels.
   chinook: SVG(`
     ${disc(16, 6, 15)}${disc(47, 10, 15)}

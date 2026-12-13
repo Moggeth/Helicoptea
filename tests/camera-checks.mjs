@@ -15,7 +15,7 @@ const heli = (type = 'micro') => ({ type, vel: new THREE.Vector3(), rotorSpeed: 
 // ---------------------------------------------------------------- catalogue
 check('three steady cameras: chase, cockpit, locked chase, all in the default cycle', CAM_IDS.join() === 'chase,cockpit,locked' && DEFAULT_CYCLE.join() === CAM_IDS.join());
 check('number keys 2-3 pick distinct modes', new Set(Object.values(CAM_KEYS)).size === Object.keys(CAM_KEYS).length && Object.values(CAM_KEYS).every((m) => CAM_IDS.includes(m)));
-check('every aircraft has GoPro and locked mounts', ['micro', 'chinook', 'skycrane'].every((t) => MOUNTS[t] && MOUNTS[t].bolt && MOUNTS[t].locked));
+check('every aircraft has GoPro and locked mounts', ['micro', 'chinook', 'skycrane', 'kmax'].every((t) => MOUNTS[t] && MOUNTS[t].bolt && MOUNTS[t].locked));
 
 // ---------------------------------------------------------------- locked chase: rigid orientation
 {
@@ -52,7 +52,7 @@ check('every aircraft has GoPro and locked mounts', ['micro', 'chinook', 'skycra
 // ---------------------------------------------------------------- GoPro
 {
   const B = new BoltRig();
-  for (const t of ['micro', 'chinook', 'skycrane']) {
+  for (const t of ['micro', 'chinook', 'skycrane', 'kmax']) {
     const pos = new THREE.Vector3(0, 0.25, 0);
     B.update(1 / 60, heli(t), pos, new THREE.Quaternion(), t, 0);
     const f = fwdOf(B.quat), u = upOf(B.quat), r = rightOf(B.quat);

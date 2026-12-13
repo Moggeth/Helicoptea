@@ -449,6 +449,21 @@ class AircraftFx {
 
 // ---------------------------------------------------------------- specs (body frame, metres)
 export const FX_SPECS = {
+  kmax: {
+    buzz: 0.000085,
+    rotors: m => m.userData.rotors.map((group, i) => ({
+      group, blades: [0, 1].map(k => m.userData.parts['blade' + (i ? 'R' : 'L') + k]),
+      radius: CFG.kmax.rotorRadius, dir: i ? -1 : 1, coneK: 0.016, droop: 0.012,
+      thrust: h => h.rotorT[i],
+    })),
+    lights: [
+      { pos: [0, 0.037, 0.111], color: 0xff2815, kind: 'beacon', size: 0.014 },
+      { pos: [-0.028, -0.027, 0.012], color: 0xff3224, kind: 'nav', size: 0.007 },
+      { pos: [0.028, -0.027, 0.012], color: 0x25ff64, kind: 'nav', size: 0.007 },
+    ],
+    landing: { pos: [0, -0.016, -0.061], dir: [0, -1, -0.26] },
+    bellyY: -0.022,
+  },
   micro: {
     buzz: 0.00011,
     rotors: (m) => {

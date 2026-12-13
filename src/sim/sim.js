@@ -7,6 +7,7 @@ import { createAircraft, gearDrop, AIRCRAFT_IDS } from './aircraft.js';
 import { TeaBag } from './teabag.js';
 import { AirField } from './air.js';
 import { lazySceneQueries } from './sceneQueries.js';
+import { Sugar } from './sugar.js';
 import { Props } from './props.js';
 import { Extras } from './extras.js';
 import { MilkSystem } from './milk.js';
@@ -105,6 +106,7 @@ export class Sim {
     this.milk = new MilkSystem(this);
     this.biscuits = new BiscuitSystem(this);
     this.props = new Props(this, !!opts.lite);
+    this.sugar = new Sugar(this);
     this.extras = new Extras(this, !!opts.lite);
     // The neighbours (animated with their colliders, like a set piece).
     if (!this.bare) { this.people = new People(this); this.extras.list.push(this.people); }
@@ -264,6 +266,7 @@ export class Sim {
   // Nearest bag loop within reach of a free hook (proximity attach). The Chinook has three hooks.
   attachCandidateInfo() {
     if (!this.heli || this.state !== 'flying') return null;
+    if (this.sugar.active) return null;
     const hooks = this.heli.hookWorlds;
     const used = new Set(this.carriedCargo().map((b) => b.attach.hook));
     if (used.size >= hooks.length) return null;
@@ -288,6 +291,7 @@ export class Sim {
   // Hook the bag in reach if there is one (and a free hook); otherwise release everything carried.
   toggleAttach() {
     if (this.state !== 'flying') return false;
+    if (this.sugar.active) return this.sugar.toggle();
     const cand = this.attachCandidateInfo();
     if (!cand) {
       const carried = this.carriedCargo();
@@ -359,6 +363,7 @@ export class Sim {
     const rotorPhase = heli.rotorPhase, rotorSpeed = heli.rotorSpeed;
     const shed = heli.shed || new Set(), dmg = heli.dmg;
     const blades = def.parts.filter((p) => p.blade).map((p) => (heli.bladePose ? heli.bladePose(p) : null));
+    this.sugar.release('silent');
     heli.crashing = true; // the skycrane's tank bursts rather than being put away
     heli.crashImpact = impact;
     for (const c of heli.colliders) this.unregister(c);
@@ -443,6 +448,7 @@ export class Sim {
 
   // ---------- flow ----------
   restartFlight() {
+    this.sugar.release('silent');
     if (this.heli) {
       for (const b of this.carriedCargo()) this.detachBag(b, true);
       for (const c of this.heli.colliders) this.unregister(c);
@@ -475,6 +481,7 @@ export class Sim {
     for (const c of this.cups) { c.brew = 0; c.steep = 0; }
     this.milk.reset();
     this.biscuits.reset();
+    this.sugar.reset();
     this.props.reset();
     this.extras.reset();
     this.air.clear();
@@ -586,9 +593,10 @@ export class Sim {
     this.milk.afterStep(dt);
     this.biscuits.afterStep(dt);
     this.props.afterStep(dt);
+    this.sugar.step(dt);
     this.extras.afterStep(dt);
     if (this.heli) {
-      let load = 0;
+      let load = this.sugar.tension;
       for (const b of this.carriedCargo()) load += b.tension;
       this.heli.load = load;
     }

@@ -242,7 +242,7 @@ export class Audio {
 
   // ---------------------------------------------------------------- continuous
   // Called every frame with flight state. Fields (all optional except alive):
-  //  alive, type ('micro' | 'chinook' | 'skycrane'), rotorSpeed, thrustFrac, load, agility, cushion, wear,
+  //  alive, type ('micro' | 'chinook' | 'skycrane' | 'kmax'), rotorSpeed, thrustFrac, load, agility, cushion, wear,
   //  tailGone, pos, quat, vel, yaw (pedal), view (camera mode), overLiquid, dist.
   // The older heavy / crane / pan fields are still understood.
   updateRotor(state) {
@@ -294,7 +294,7 @@ export class Audio {
     // Airflow for onboard views and the cabin's seal hiss.
     const sp = state.vel ? Math.hypot(state.vel.x, state.vel.y, state.vel.z) : 0;
     const strain = clamp01(state.thrustFrac || 0);
-    const bpf = { micro: 16.6, chinook: 14.3, skycrane: 24.8 }[type] * (state.rotorSpeed || 0);
+    const bpf = { micro: 16.6, chinook: 14.3, skycrane: 24.8, kmax: 12.1 }[type] * (state.rotorSpeed || 0);
     let wg = 0, wf = 400, depth = 0, hiss = 0;
     if (state.alive) {
       if (V.wind === 'airframe') { wg = 0.04 + 0.3 * clamp01(sp / 1.6) + 0.08 * strain; wf = 350 + 1800 * clamp01(sp / 1.6); depth = 0.3; }
@@ -461,7 +461,7 @@ export class Audio {
           this.noiseBurst({ freq: 3200, q: 3, gain: 0.04 + 0.08 * s, decay: 0.03, out: o });
           break;
         }
-        case 'splash': case 'bucketSplash': case 'extract': case 'drip': case 'milkSplash': case 'bagHit':
+        case 'sugarSplash': case 'splash': case 'bucketSplash': case 'extract': case 'drip': case 'milkSplash': case 'bagHit':
           teaSound(this, e.type, e);
           break;
         case 'clatter':
@@ -478,17 +478,17 @@ export class Audio {
           break;
         }
         case 'radio': this.noiseBurst({ freq: 3800, q: 4, gain: 0.05, decay: 0.015, pan: 0 }); this.tone({ freq: 1300, gain: 0.02, decay: 0.03 }); break;
-        case 'attach': {
+        case 'sugarGrab': case 'attach': {
           // The hook's latch snaps shut on the loop.
-          const o = this.spot(e.bag && e.bag.pos);
+          const o = this.spot(e.pos || e.bag?.pos);
           this.noiseBurst({ freq: 5200, q: 3, gain: 0.08, decay: 0.012, out: o });
           this.tone({ freq: 1950, to: 1880, gain: 0.05, decay: 0.09, out: o });
           this.tone({ freq: 3350, gain: 0.02, decay: 0.05, out: o });
           this.ui('attach');
           break;
         }
-        case 'release': {
-          const o = this.spot(e.bag && e.bag.pos);
+        case 'sugarDrop': case 'release': {
+          const o = this.spot(e.pos || e.bag?.pos);
           this.noiseBurst({ freq: 3800, q: 3, gain: 0.06, decay: 0.02, out: o });
           this.tone({ freq: 1500, to: 1200, gain: 0.035, decay: 0.08, out: o });
           this.ui('release');

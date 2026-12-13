@@ -65,7 +65,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .aircraft-pick + #start-btn { margin-top: 16px; }
 /* Short landscape phones: the title card fits without scrolling (and scrolls, never clips, if it can't). */
 #loading { overflow-y: auto; }
-#loading .load-card { margin: auto; }
+#loading .load-card { margin: auto; width: min(590px, 100%); }
+@media (max-width: 575px) {
+  .aircraft-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+  .aircraft-pick button { max-width: none; padding: 6px; }
+  .aircraft-pick .ac-icon { width: 56px; height: 35px; }
+  .pause [aria-label="Aircraft"] .seg { display: grid; grid-template-columns: repeat(2, 1fr); }
+}
 @media (max-height: 500px) and (orientation: landscape) {
   .steam { height: 26px; margin-bottom: 0; }
   .logo h1 { font-size: 46px; }
@@ -73,7 +79,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .load-status { margin-top: 6px; }
   .aircraft-pick { margin-top: 12px; }
   .load-card { width: min(640px, 100%); }
-  .aircraft-pick button { max-width: none; padding: 8px 10px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 1px; text-align: left; align-content: center; }
+  .aircraft-pick button { max-width: none; padding: 5px; min-width: 0; }
+  .aircraft-pick button small { display: none; }
+  .aircraft-pick { display: flex; gap: 5px; }
   .aircraft-pick .ac-icon { width: 56px; height: 35px; margin: 0; grid-row: span 2; }
   .aircraft-pick + #start-btn { margin-top: 12px; }
   .load-hint { margin-top: 8px; }
@@ -526,6 +534,12 @@ body.touch-ui:not(.pad-nav) .panel button:focus-visible, body.touch-ui:not(.pad-
 /* Touch top bar: the assist switch, restart, camera and pause. Sound, help and the rest are in Pause. */
 body.touch-ui .hud-tr [data-act=recenter], body.touch-ui .hud-tr .sound-wrap, body.touch-ui .hud-tr [data-act=help], body.touch-ui .mark-btn { display: none; }
 body.touch-ui .pill .full { display: none; }
+@media (max-width: 390px) {
+  body.touch-ui .hud-tr { gap: 4px; right: calc(8px + var(--safe-r)); }
+  body.touch-ui .hud-tl { left: calc(8px + var(--safe-l)); }
+  body.touch-ui .pill { padding: 8px; min-height: 44px; gap: 5px; }
+  body.touch-ui .pill .state { display: none; }
+}
 body.touch-ui .icon-btn { width: 44px; height: 44px; }
 .hud-tr .fs-btn { display: none; }
 body.touch-ui .hud-tr .fs-btn.on { display: grid; }
@@ -554,6 +568,7 @@ body.touch-ui .toast { max-width: min(460px, calc(100vw - 32px)); text-align: ce
   .rotate-nudge { display: block !important; }
   body.touch-ui .prompt { top: auto; bottom: calc(42vh + 84px); bottom: calc(42dvh + 84px); max-width: calc(100vw - 32px); }
   body.touch-ui .toast { bottom: auto; top: calc(64px + var(--safe-t)); }
+  body.touch-ui.sugar-run:not(.pip-top) .prompt { top: calc(112px + var(--safe-t)); bottom: auto; }
   body.touch-ui .tank-gauge.tank-gauge { top: 24%; }
   .assist-invite { display: none; }
 }

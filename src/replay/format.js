@@ -101,12 +101,15 @@ export const KINDS = {
   bucket: { fields: ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'fillH', 'milk', 'brew', 'attach', ...pts('rope', ROPE_POINTS)], eps: 1.5e-4 },
   hose: { fields: pts('pt', HOSE_POINTS), eps: 1.5e-4 },
   debris: { fields: ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw'], eps: 1e-4 },
+  tongs: { fields: ['px', 'py', 'pz', 'grip', 'qx', 'qy', 'qz', 'qw', 'aligned'], eps: 1e-4 },
+  sugar: { fields: ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'melt'], eps: 1e-4 },
   prop: { fields: ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw'], eps: 1e-4 },
 };
 function pts(name, n) { const o = []; for (let i = 0; i < n; i++) o.push(`${name}${i}.x`, `${name}${i}.y`, `${name}${i}.z`); return o; }
 
 // Events kept in the log, and which of their fields (numbers rounded, positions as [x, y, z]).
 export const EVENT_FIELDS = {
+  sugarGrab: ['pos'], sugarDrop: ['pos', 'reason'], sugarSplash: ['pos', 'speed'], sugarDissolved: ['pos'],
   crash: ['reason', 'kind', 'impact', 'material', 'cup', 'spin', 'scale', 'pos', 'vel', 'up'], bump: ['dv', 'pos'], touchdown: ['speed', 'pos'], scrape: ['speed', 'pos', 'hose'],
   snatch: ['speed', 'mass', 'pos', 'hose'], attach: ['hook', 'fromPeg'], release: [], splash: ['speed', 'pos'], extract: ['speed'],
   rotorTick: ['material', 'harmless', 'wear', 'pos'], rotorShatter: ['rotor', 'material', 'dir', 'scale', 'pos', 'point', 'up'],

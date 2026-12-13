@@ -25,7 +25,7 @@ async function run(label, browser, ctxOpts) {
   await page.goto(`${base}?record=0&dynres=0&aircraft=micro&view=chase`);
   await page.waitForSelector('#start-btn:not(.hidden)', { timeout: 120000 });
   const pick = await H(() => [...document.querySelectorAll('#aircraft-pick [data-aircraft]')].map((b) => ({ id: b.dataset.aircraft, icon: !!b.querySelector('svg.ac-icon'), h: Math.round(b.getBoundingClientRect().height) })));
-  check(`${label}: every aircraft on the title card has its picture`, pick.length === 3 && pick.every((p) => p.icon && p.h >= 40), pick);
+  check(`${label}: every aircraft on the title card has its picture`, pick.length === 4 && pick.some(p => p.id === 'kmax') && pick.every((p) => p.icon && p.h >= 40), pick);
   await tap('#start-btn');
   await page.waitForFunction(() => window.__helicoptea.frames > 20);
 
@@ -92,7 +92,7 @@ async function run(label, browser, ctxOpts) {
   check(`${label}: no keyboard hints beside touch menu options`, keys === 0, keys);
   await tap('.overlay.show [data-tab=flight]');
   const icons = await H(() => [...document.querySelectorAll('.overlay.show [data-act=aircraft]')].filter((b) => b.querySelector('svg.ac-icon')).length);
-  check(`${label}: every aircraft in the pause menu has its picture`, icons === 3, icons);
+  check(`${label}: every aircraft in the pause menu has its picture`, icons === 4, icons);
   await tap('.overlay.show [data-act=aircraft][data-id=chinook]');
   check(`${label}: aircraft switch from the pause menu`, (await H(() => window.__helicoptea.sim.aircraft)) === 'chinook');
   await tap('.overlay.show [data-act=resume]');

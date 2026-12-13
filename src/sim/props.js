@@ -25,10 +25,12 @@ function defs(lite) {
   out.push({ id: 'napkin', shape: 'box', half: [0.055, 0.0015, 0.055], mass: 0.002, pos: [-0.3, T + 0.0016, 0.39], yaw: 0.3, air: 'plate', area: 0.0121, color: 0xc4473f });
   out.push({ id: 'napkin2', shape: 'box', half: [0.055, 0.0015, 0.055], mass: 0.002, pos: [0.3, GTABLE.top + 0.0016, -2.74], yaw: -0.4, air: 'plate', area: 0.0121, color: 0x3f6aa6 });
   out.push({ id: 'spoon', shape: 'spoon', half: [0.007, 0.003, 0.068], mass: 0.012, pos: [SPOON.x, T + 0.0031, SPOON.z + 0.04], yaw: SPOON.yaw });
+  // Four base cubes support the fifth. Keep them physical even on phones.
+  for (const [i, [x, y, z]] of [[-1, 0, -1], [1, 0, -1], [-1, 0, 1], [1, 0, 1], [0, 1, 0]].entries()) {
+    out.push({ id: 'sugar' + (i + 1), shape: 'box', half: [0.008, 0.008, 0.008], mass: 0.0025,
+      pos: [SUGAR.x + 0.084 + x * 0.009, T + 0.0081 + y * 0.0161, SUGAR.z + 0.042 + z * 0.009] });
+  }
   if (!lite) {
-    out.push({ id: 'sugar1', shape: 'box', half: [0.008, 0.008, 0.008], mass: 0.0025, pos: [SUGAR.x + 0.07, T + 0.008, SUGAR.z + 0.05], yaw: 0.3 });
-    out.push({ id: 'sugar2', shape: 'box', half: [0.008, 0.008, 0.008], mass: 0.0025, pos: [SUGAR.x + 0.088, T + 0.008, SUGAR.z + 0.028], yaw: 1.1 });
-    out.push({ id: 'sugar3', shape: 'box', half: [0.008, 0.008, 0.008], mass: 0.0025, pos: [SUGAR.x + 0.078, T + 0.024, SUGAR.z + 0.04], yaw: 0.7 });
     // The top two biscuits on the plate (the bottom two are part of the plate).
     out.push({ id: 'biscuit1', shape: 'disc', r: 0.026, h: 0.006, mass: 0.008, pos: [PLATE.x + 0.007, PLATE.h * 0.6 + 0.004 + 2 * 0.0035 + 0.006, PLATE.z - 0.01], rot: [0.15, 0, 0.12], air: 'plate', area: 0.002 });
     out.push({ id: 'biscuit2', shape: 'disc', r: 0.026, h: 0.006, mass: 0.008, pos: [PLATE.x + 0.023, PLATE.h * 0.6 + 0.004 + 3 * 0.0035 + 0.012, PLATE.z + 0.01], rot: [-0.15, 0, 0.12], air: 'plate', area: 0.002 });

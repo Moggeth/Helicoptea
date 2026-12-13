@@ -42,6 +42,14 @@ export function teaSound(a, type, e) {
   const out = e.out || a.spot(e.pos);
   switch (type) {
     case 'bubble': bubble(a, out, e.freq, e.gain); break;
+    case 'sugarSplash': {
+      const s = Math.min(1, e.speed);
+      a.noiseBurst({ freq: 1800, q: 1, gain: 0.035 + 0.07 * s, decay: 0.038, out });
+      bubble(a, out, 430 - s * 110, 0.18 + s * 0.12, 0.008);
+      bubble(a, out, 1060, 0.08, 0.056);
+      bubble(a, out, 1650, 0.035, 0.12);
+      break;
+    }
     case 'splash': {
       // The bag plunges in: the slap of the surface, a deep plunk as its air pocket closes, then a
       // scatter of small bubbles and a slosh against the cup wall.

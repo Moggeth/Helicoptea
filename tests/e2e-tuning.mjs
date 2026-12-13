@@ -64,7 +64,7 @@ const layout = await H(() => {
 });
 check('Pause → Flight tuning opens the board', layout.rows > 0);
 check('all-aircraft tab lists every global knob in its groups', layout.rows === layout.globals && layout.groups === layout.groupCount, `${layout.rows} rows, ${layout.groups} groups`);
-check('tabs for all aircraft and each aircraft', layout.tabs.join('|') === 'All aircraft|Micro heli|Chinook|Skycrane', layout.tabs.join(', '));
+check('tabs for all aircraft and each aircraft', layout.tabs.join('|') === 'All aircraft|Micro heli|Chinook|Skycrane|K-MAX', layout.tabs.join(', '));
 check('preview starts with a hint to hover', layout.idle);
 await page.screenshot({ path: path.join(outDir, 'board.png') });
 
@@ -183,8 +183,9 @@ const sweep = await H(async () => {
   const bad = [];
   let n = 0;
   const t0 = performance.now();
-  for (const scope of ['global', 'micro', 'chinook', 'skycrane']) {
-    for (const aircraft of scope === 'global' ? ['micro', 'chinook', 'skycrane'] : [scope]) {
+  const fleet = Object.keys(window.__helicoptea.AIRCRAFT_NAMES);
+  for (const scope of ['global', ...fleet]) {
+    for (const aircraft of scope === 'global' ? fleet : [scope]) {
       for (const k of KNOBS) {
         if (!k.clip || k.clip.scenario === 'curve') continue;
         if (scope === 'global' ? !k.global : !(k.perAircraft && (!k.only || k.only.includes(scope)))) continue;
