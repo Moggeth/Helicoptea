@@ -7,6 +7,7 @@ import { createAircraft, gearDrop, AIRCRAFT_IDS } from './aircraft.js';
 import { TeaBag } from './teabag.js';
 import { AirField } from './air.js';
 import { lazySceneQueries } from './sceneQueries.js';
+import { prepareReplacement, primeLift } from './aircraftSwitch.js';
 import { Sugar } from './sugar.js';
 import { Props } from './props.js';
 import { Extras } from './extras.js';
@@ -139,9 +140,25 @@ export class Sim {
 
   spawnHeli() {
     const pos = new THREE.Vector3(PAD.x, PAD.height + gearDrop(this.aircraft) + 0.0015, PAD.z);
-    this.heli = createAircraft(this, this.aircraft, pos, 0);
-    for (const c of this.heli.colliders) this.colliderInfo.get(c.handle).heli = this.heli;
-    this.damage.attach(this.heli);
+    this.installHeli(this.buildHeli(this.aircraft, pos, 0));
+  }
+
+  buildHeli(id, pos, yaw, clearance) {
+    const h = createAircraft(this, id, pos, yaw, clearance);
+    for (const c of h.colliders) this.colliderInfo.get(c.handle).heli = h;
+    this.damage.attach(h);
+    return h;
+  }
+
+  removeHeli(h) {
+    for (const c of h.colliders) this.unregister(c);
+    for (const r of h.rotors) this.unregister(r);
+    h.destroy();
+  }
+
+  installHeli(h) {
+    this.heli = h;
+    this.aircraft = h.type;
     this.heliId++;
     this.state = 'flying';
     this.crashInfo = null;
@@ -306,11 +323,35 @@ export class Sim {
     return true;
   }
 
-  // Switch aircraft: the current one is put away (not crashed) and the new one starts on the pad.
-  setAircraft(id) {
+  // The picker and the actual handoff use the same manifest. Prefer the bucket
+  // over a bag when downsizing. Biscuits only exist on the Chinook run.
+  switchLoad(id) {
+    const cargo = this.carriedCargo();
+    const keep = id === 'kmax' ? [] : cargo.filter(b => !b.isBiscuit)
+      .sort((a, b) => Number(!!b.isBucket) - Number(!!a.isBucket)).slice(0, id === 'chinook' ? 3 : 1);
+    return { cargo, keep, drop: cargo.length - keep.length + Number(!!this.sugar.held) };
+  }
+
+  setAircraft(id, { restart = false } = {}) {
     if (!AIRCRAFT_IDS.includes(id) || id === this.aircraft) return false;
-    this.aircraft = id;
-    this.restartFlight();
+    if (restart || !this.heli) {
+      this.aircraft = id;
+      this.restartFlight();
+    } else {
+      // Check the replacement before touching any live joints or cargo.
+      const next = prepareReplacement(this, id);
+      if (!next) return false;
+      const { cargo, keep } = this.switchLoad(id);
+      this.sugar.release('drop');
+      for (const b of cargo) this.detachBag(b, keep.includes(b));
+      if (this.heli.tank) this.heli.parkTank();
+      this.removeHeli(this.heli);
+      this.installHeli(next);
+      this.biscuits.sync();
+      if (next.tank) next.restoreTank();
+      for (const b of keep) this.attachBag(b, { kind: 'heli', heli: next, hook: id === 'chinook' ? 1 : 0 });
+      primeLift(this, next);
+    }
     this.emit('aircraft', { id });
     return true;
   }
@@ -366,9 +407,7 @@ export class Sim {
     this.sugar.release('silent');
     heli.crashing = true; // the skycrane's tank bursts rather than being put away
     heli.crashImpact = impact;
-    for (const c of heli.colliders) this.unregister(c);
-    for (const r of heli.rotors) this.unregister(r);
-    heli.destroy();
+    this.removeHeli(heli);
     this.heli = null;
     this.state = 'destroyed';
     const wreckId = ++this.wreckCount;
@@ -451,9 +490,7 @@ export class Sim {
     this.sugar.release('silent');
     if (this.heli) {
       for (const b of this.carriedCargo()) this.detachBag(b, true);
-      for (const c of this.heli.colliders) this.unregister(c);
-      for (const r of this.heli.rotors) this.unregister(r);
-      this.heli.destroy();
+      this.removeHeli(this.heli);
       this.heli = null;
     }
     // Clear wreckage off the pad so the new helicopter doesn't spawn inside it.

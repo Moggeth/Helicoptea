@@ -16,7 +16,7 @@ try {
       const issues = await page.evaluate((aircraft) => {
         const H = window.__helicoptea;
         H.setAircraft(aircraft); H.input.setTouchMode(aircraft === 'skycrane', aircraft !== 'skycrane' && aircraft !== 'kmax');
-        const boxes = [...document.querySelectorAll('.touch-btn')].filter((b) => b.getClientRects().length).map((b) => ({ name: b.className, r: b.getBoundingClientRect() }));
+        const boxes = [...document.querySelectorAll('.touch-btn, .hud-tr > button, .hud-tl .pill')].filter((b) => b.getClientRects().length).map((b) => ({ name: b.className, r: b.getBoundingClientRect() }));
         const issues = [];
         for (let i = 0; i < boxes.length; i++) {
           const a = boxes[i];

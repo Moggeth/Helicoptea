@@ -13,7 +13,24 @@ import {
 import { CFG } from '../config.js';
 import { TOUCH_LAYOUTS, TOUCH_SIZES } from '../input/input.js';
 import { controlSVG, sceneSVG } from './lessonCard.js';
+import { AIRCRAFT_IDS, AIRCRAFT_NAMES } from '../sim/aircraft.js';
 import { AIRCRAFT_ICONS } from './aircraftIcons.js';
+
+const JOBS = { micro: 'Tea bags & bucket', chinook: 'Biscuits · 3 hooks', skycrane: 'Milk pump & tank', kmax: 'Sugar tongs' };
+
+function loadNote(sim, id) {
+  if (id === sim.aircraft) return '';
+  const { cargo, keep, drop } = sim.switchLoad(id);
+  const notes = [];
+  if (sim.sugar.held) notes.push('Drops cube');
+  if (keep.length) notes.push(keep[0].isBucket ? 'Keeps bucket' : 'Keeps tea bag');
+  const biscuits = cargo.filter(b => b.isBiscuit).length;
+  const loose = cargo.filter(b => !b.isBiscuit && !keep.includes(b));
+  if (loose.length) notes.push(loose.length > 1 ? `Drops ${loose.length} loads` : loose[0].isBucket ? 'Drops bucket' : 'Drops tea bag');
+  if (biscuits) notes.push(biscuits === 1 ? 'Returns biscuit' : 'Returns biscuits');
+  if (id === 'skycrane' && sim.milk.parkedTank) notes.push(`${Math.round(sim.milk.parkedTank.vol * 1e6)} ml saved`);
+  return notes.length ? `<em class="${drop ? 'drops' : ''}">${notes.join(' · ')}</em>` : '';
+}
 
 // The assist-off lift stick: a sprung lever, or the old trim-and-hold collective (sim/collective.js).
 const LIFT_MODES = [['spring', 'Springs back: hold up to climb'], ['hold', 'Stays put: trim and leave it']];
@@ -51,6 +68,7 @@ export class Hud {
         <div class="assist-invite">Steady hands? Try <b>Assist Off</b> for the real thing.</div>
       </div>
       <div class="hud-tr">
+        <button class="fleet-btn" data-act="fleet" aria-haspopup="dialog"></button>
         <button class="icon-btn" data-act="restart" title="Restart flight (R)" aria-label="Restart flight">${ICONS.restart}<span class="key kb">R</span></button>
         <button class="icon-btn" data-act="view" title="Next camera (C)" aria-label="Next camera">${ICONS.camera}<span class="key kb">C</span></button>
         <button class="icon-btn" data-act="recenter" title="Recenter camera (U)" aria-label="Recenter camera">${ICONS.view}</button>
@@ -116,7 +134,21 @@ export class Hud {
       const b = e.target.closest('[data-act]');
       if (b) { handlers.action(b.dataset.act, b); return; }
       if (e.target === this.modal && this.modalKind === 'help') handlers.action('closehelp');
+      if (e.target === this.modal && this.modalKind === 'fleet') handlers.action('closefleet');
     });
+    // The quick picker owns the digits and arrows while it's open. Don't
+    // leak a selection into the camera, collective or attach controls.
+    window.addEventListener('keydown', e => {
+      if (this.modalKind !== 'fleet' || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyP' || this.input.kidx.get(e.code) === 'aircraft') handlers.action('closefleet');
+      else if (/^Digit[1-4]$/.test(e.code)) this.modal.querySelectorAll('[data-act=fly]')[Number(e.code.at(-1)) - 1].click();
+      else if (e.code.startsWith('Arrow')) this.nav(e.code.slice(5).toLowerCase());
+      else if (e.code === 'Tab') this.nav(e.shiftKey ? 'prev' : 'next');
+      else if (e.code === 'Enter' || e.code === 'Space') this.confirm();
+    }, true);
     document.body.appendChild(this.modal);
     this.modalKind = null;
     this.toastT = 0;
@@ -293,6 +325,8 @@ export class Hud {
       const el = this.q(sel);
       if (el) el.textContent = m.keys[id].length ? keyName(m.keys[id][0]) : '';
     }
+    const shortcut = m.keys.aircraft[0];
+    this.q('.fleet-btn').title = shortcut ? `Switch aircraft (Shift + ${keyName(shortcut)})` : 'Switch aircraft';
     const kb = this.q('.crash .kb-inline');
     kb.innerHTML = this.device === 'touch' ? '' : this.key('restart');
   }
@@ -468,6 +502,44 @@ export class Hud {
   }
 
   // ---------------------------------------------------------------- modals
+  setAircraft(id) {
+    const b = this.q('.fleet-btn');
+    b.innerHTML = `${AIRCRAFT_ICONS[id]}<span>${AIRCRAFT_NAMES[id]}</span><i></i>`;
+    b.setAttribute('aria-label', `Switch aircraft, flying ${AIRCRAFT_NAMES[id]}`);
+    this.refreshKeys();
+  }
+
+  openFleet(sim, focusId) {
+    this.modalKind = 'fleet';
+    const current = sim.aircraft;
+    const tank = sim.heli?.tank;
+    const hint = tank?.vol ? `Your ${Math.round(tank.vol * 1e6)} ml will stay in the Skycrane.` :
+      !sim.heli ? 'Start again on the pad.' : this.device === 'gamepad' ? 'D-pad to choose · A to fly · B to cancel' :
+      this.device === 'touch' ? 'Tap to switch here and keep flying.' : 'Shift + 1–4 to switch in flight · Esc to cancel';
+    this.modal.innerHTML = `
+      <section class="panel fleet" role="dialog" aria-modal="true" aria-labelledby="fleet-title">
+        <header><h2 id="fleet-title">Switch aircraft</h2>
+          <button type="button" data-act="closefleet" aria-label="Cancel">×</button>
+        </header>
+        <div class="fleet-grid">${AIRCRAFT_IDS.map((id, i) => `
+          <button type="button" data-act="fly" data-id="${id}" aria-current="${current === id}">
+            <kbd>${i + 1}</kbd>${current === id ? '<span class="flying">Current</span>' : ''}
+            ${AIRCRAFT_ICONS[id]}<strong>${AIRCRAFT_NAMES[id]}</strong>
+            <span>${JOBS[id]}</span>${loadNote(sim, id)}
+          </button>`).join('')}
+        </div>
+        <p role="status">${hint}</p>
+      </section>`;
+    this.modal.classList.add('show');
+    this.modal.querySelector(`[data-id="${focusId || current}"]`).focus({ preventScroll: true });
+  }
+
+  fleetMessage(text) {
+    const p = this.modal.querySelector('.fleet [role=status]');
+    p.textContent = text;
+    p.classList.add('drops');
+  }
+
   // The pause menu: resume, restart and replay up top, the settings on four tabs.
   openPause(opts) {
     const back = this.modalKind === 'pause' ? this.focusKey(document.activeElement) : null;
@@ -482,7 +554,7 @@ export class Hud {
     const radio = (act, id, nm, on, title) => `<button class="secondary${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-act="${act}" data-id="${id}"${title ? ` title="${title}"` : ''}>${nm}</button>`;
     const pages = {
       flight: [
-        seg('Aircraft', 'Aircraft', 'radiogroup', [['micro', 'Micro heli'], ['chinook', 'Chinook'], ['skycrane', 'Skycrane'], ['kmax', 'K-MAX']].map(([id, nm]) => radio('aircraft', id, `${AIRCRAFT_ICONS[id]}<span>${nm}</span>`, opts.aircraft === id)).join('')),
+        seg(this.device === 'gamepad' ? 'Aircraft · X to choose' : 'Aircraft', 'Aircraft', 'radiogroup', AIRCRAFT_IDS.map(id => radio('aircraft', id, `${AIRCRAFT_ICONS[id]}<span>${AIRCRAFT_NAMES[id]}</span>`, opts.aircraft === id, JOBS[id])).join('')),
         opts.lesson ? '' : go('Guided first flight', 'tutorial', 'Start'),
         go('Tips', 'resethints', 'Show again'),
         slider('World weight', `min="0" max="1" step="0.05" value="${opts.weight ?? 0.75}" data-setting="weight" aria-label="World weight"`, 'light', 'heavy'),
@@ -634,7 +706,7 @@ export class Hud {
     return [['Left thumb', stick('left')], ['Right thumb', stick('right')],
       ['', 'Put a thumb down anywhere in its half of the screen: that spot is the centre. Slide past the rim and the centre follows you. Pick another layout or stick size in Pause.'],
       ['<kbd>Hook</kbd>', 'Hook / release. On the K-MAX, tap Grab near sugar, then Drop over a cup.'], ['<kbd>Pour</kbd> (hold)', 'Pour milk (appears while you carry the bucket); double-tap latches it open'], ['<kbd>Dunk</kbd> (hold)', 'Let the biscuit line down; let go and it reels back in (appears while the Chinook carries a biscuit)'], ['<kbd>Doors</kbd> (hold)', 'Skycrane belly doors, opening wider as you hold; double-tap = salvo'], ['<kbd>Pump</kbd> (hold)', 'Skycrane pump; double-tap = auto-fill'], ['<kbd>Hose ▲</kbd> <kbd>Hose ▼</kbd>', 'Reel the snorkel in / out'],
-      ['<kbd>GoPro</kbd> (hold)', 'Bolted camera looking straight down'], ['Assist switch (top left)', 'Flight Assist on / off'], ['Camera icon (top right)', 'Next camera'], ['Drag the open screen', 'Look around (springs back when you let go)'], ['Double-tap the open screen', 'Look ahead again'], ['↻ (top right)', 'Restart flight'], ['‖ (top right)', 'Pause: sticks, sound, aircraft, cameras, mark a moment']];
+      ['<kbd>GoPro</kbd> (hold)', 'Bolted camera looking straight down'], ['Assist switch (top left)', 'Flight Assist on / off'], ['Helicopter icon', 'Switch here. Tap Swap near a job that needs another helicopter.'], ['Camera icon (top right)', 'Next camera'], ['Drag the open screen', 'Look around (springs back when you let go)'], ['Double-tap the open screen', 'Look ahead again'], ['↻ (top right)', 'Restart flight'], ['‖ (top right)', 'Pause: sticks, sound, aircraft, cameras, mark a moment']];
   }
 
   // The keyboard sheet, like the gamepad's, is written from the layout in force.
@@ -644,6 +716,8 @@ export class Hud {
     return [
       ['Scheme', `${kbPresetName(layout)} (change it in Pause or Controls and remapping)`],
       ...describeKb(layout).map((r) => [keys(r.keys), r.label]),
+      ['<kbd>Shift</kbd> + switch aircraft', 'Choose by role. Use 1–4 to fly or Esc to cancel.'],
+      ['<kbd>Shift</kbd> + <kbd>1–4</kbd>', 'Micro heli, Chinook, Skycrane or K-MAX'],
       ['<kbd>Shift</kbd>+restart', 'Reset sandbox'],
       ['<kbd>1</kbd>', 'Cockpit and back (the wheel zooms)'], ['<kbd>2</kbd> / <kbd>3</kbd>', 'Chase / locked chase'],
       ['<kbd>Home</kbd>', 'Recenter camera or look ahead'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>Esc</kbd> / <kbd>P</kbd>', 'Pause (Esc also lets go of the mouse)'], ['<kbd>H</kbd>', 'This sheet'], ['<kbd>F2</kbd>', 'Frame rate readout'], ['<kbd>`</kbd>', 'Debug overlay'],
@@ -681,7 +755,7 @@ export class Hud {
     const cam = (heli.buttons.filter((b) => skip.has(b.id)).flatMap((b) => b.buttons));
     if (cam.length) rows.push([keys([...new Set(cam)]), 'Orbit and zoom camera; in the cockpit, glance around']);
     rows.push(['Hold the view button + right stick', 'Look around, in any camera (the right stick stops flying while you look; it springs back when you let go)']);
-    rows.push(['After a crash', '<kbd>A</kbd> also restarts'], ['In menus', 'D-pad or left stick to move, <kbd>A</kbd> select, <kbd>B</kbd> back, ◀ ▶ adjust sliders and switch layouts']);
+    rows.push(['Pause then <kbd>X</kbd>', 'Choose aircraft and resume here'], ['After a crash', '<kbd>A</kbd> also restarts'], ['In menus', 'D-pad or left stick to move, <kbd>A</kbd> select, <kbd>B</kbd> back, ◀ ▶ adjust sliders and switch layouts']);
     return rows;
   }
 
@@ -1066,6 +1140,16 @@ export class Hud {
     if (!f.length) return;
     let i = f.indexOf(document.activeElement);
     const cur = f[i];
+    if (this.modalKind === 'fleet') {
+      const count = AIRCRAFT_IDS.length;
+      // DOM order is close, then the two rows. Tab reaches the close button.
+      if (dir === 'prev' || dir === 'next') i = (i + (dir === 'prev' ? -1 : 1) + f.length) % f.length;
+      else if (i <= 0) i = 1;
+      else if (dir === 'up' || dir === 'down') i = 1 + (i - 1 + 2) % count;
+      else i = 1 + ((i - 1) ^ 1);
+      f[i].focus();
+      return;
+    }
     if ((dir === 'left' || dir === 'right') && cur) {
       const d = dir === 'right' ? 1 : -1;
       if (cur.type === 'range') { cur.value = String(parseFloat(cur.value) + d * parseFloat(cur.step || 0.05)); cur.dispatchEvent(new Event('input')); return; }

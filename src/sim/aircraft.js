@@ -11,10 +11,10 @@ import { Skycrane } from './skycrane.js';
 export const AIRCRAFT_IDS = ['micro', 'chinook', 'skycrane', 'kmax'];
 export const AIRCRAFT_NAMES = { micro: 'Micro heli', chinook: 'Chinook', skycrane: 'Skycrane', kmax: 'K-MAX' };
 
-export function createAircraft(sim, type, pos, yaw) {
+export function createAircraft(sim, type, pos, yaw, clearance) {
   if (type === 'kmax') return new Kmax(sim, pos, yaw);
   if (type === 'chinook') return new Chinook(sim, pos, yaw);
-  if (type === 'skycrane') return new Skycrane(sim, pos, yaw);
+  if (type === 'skycrane') return new Skycrane(sim, pos, yaw, clearance);
   const H = CFG.heli;
   const h = new Helicopter(sim, pos, yaw);
   // The micro heli predates the multi-aircraft surface; describe it here so helicopter.js stays untouched.

@@ -303,7 +303,7 @@ const state = (page) => H(page, () => {
   const overlaps = await H(page, () => {
     const r = document.querySelector('.loadcam').getBoundingClientRect();
     const hit = (e) => { const q = e.getBoundingClientRect(); return q.width > 0 && !(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom); };
-    return [...document.querySelectorAll('.stick-zone, .touch-btn:not(.hidden), .hud-tl .pill, .hud-tr .icon-btn')].filter(hit).map((e) => e.className);
+    return [...document.querySelectorAll('.stick-zone, .touch-btn:not(.hidden), .hud-tl .pill, .hud-tr .icon-btn, .hud-tr .fleet-btn')].filter(hit).map((e) => e.className);
   });
   check('touch: hook camera inset clear of the sticks and buttons', overlaps.length === 0, overlaps.join(', '));
   await page.screenshot({ path: `${outDir}/e2e-touch-cockpit.png` });

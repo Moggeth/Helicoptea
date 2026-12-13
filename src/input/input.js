@@ -90,6 +90,7 @@ export class Input {
       this.keys.add(e.code);
       this.source = 'keyboard';
       if (bind) this.pressBind(bind, e.code, e.shiftKey);
+      else if (e.shiftKey && /^Digit[1-4]$/.test(e.code)) this.actions.push('fly:' + e.code.at(-1));
       else if (FIXED_KEYS[e.code]) this.actions.push(FIXED_KEYS[e.code]);
       else if (DIGIT_KEYS[e.code]) this.actions.push(DIGIT_KEYS[e.code]);
     }, { passive: false });
@@ -123,7 +124,8 @@ export class Input {
 
   // A bound key or mouse button went down.
   pressBind(bind, code, shift) {
-    if (PRESS[bind]) this.actions.push(PRESS[bind]);
+    if (bind === 'aircraft' && shift) this.actions.push('fleet');
+    else if (PRESS[bind]) this.actions.push(PRESS[bind]);
     else if (bind === 'restart') this.actions.push(shift ? 'reset' : 'restart');
     else if (bind === 'camNext') this.actions.push(shift ? 'camPrev' : 'camNext');
     else if (bind === 'centreStick') this.centreMouse();
@@ -425,6 +427,7 @@ export class Input {
       return b;
     };
     this.attachBtn = btn('attach', '<span class="ico">⚓</span><span class="lbl">Hook</span>', 'attach');
+    this.attachLabel = this.attachBtn.querySelector('.lbl');
     // Held buttons; a double-tap fires a combo.
     const hold = (cls, html, set, combo) => {
       const b = document.createElement('button');

@@ -416,6 +416,7 @@ export class MilkSystem {
     this.parcels.length = 0;
     this.puddles.length = 0;
     this.leak = null;
+    this.parkedTank = null;
     this.gone = 0;
     this.land.clear();
     for (const s of Object.values(this.src)) { s.acc = 0; s.live = s.was = false; }
@@ -694,6 +695,7 @@ export class MilkSystem {
     if (this.leak) t += this.leak.vol * this.leak.milk;
     const tk = this.sim.heli && this.sim.heli.tank;
     if (tk) t += tk.vol * tk.milk;
+    if (this.parkedTank) t += this.parkedTank.vol * this.parkedTank.milk;
     return t + this.gone;
   }
 }

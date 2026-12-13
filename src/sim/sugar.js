@@ -38,7 +38,11 @@ export class Sugar {
 
   candidate() {
     if (!this.active || this.held) return null;
-    const h = this.sim.heli, hook = h.hookWorld;
+    return this.candidateAt(this.sim.heli.hookWorld);
+  }
+
+  candidateAt(hook) {
+    const h = this.sim.heli;
     if (h.up.y < 0.9 || h.vel.lengthSq() > 0.36) return null;
     let best = null, score = Infinity;
     for (const it of this.cubes) {

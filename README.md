@@ -23,6 +23,16 @@ On first launch the game offers a short guided flight (or **Pause → Guided fir
 
 Pick on the start screen, in **Pause → Aircraft**, or press **V** in flight (`?aircraft=chinook` in the URL also works; the choice is remembered). The **micro heli** is the nimble single-rotor original. The **Chinook** is a 94 g tandem-rotor heavy lifter: two counter-rotating rotors, no tail rotor, three cargo hooks, much more inertia, and its own breakup. It flies the biscuit run (below). See [docs/DESIGN.md](docs/DESIGN.md#chinook-srcsimchinookjs). The **skycrane** is the milk tanker. The **K-MAX** carries sugar cubes in suspended tongs.
 
+### Switch in flight
+
+Tap the **helicopter in the top bar** to see all four aircraft and their jobs. The game pauses while you choose. Pick one to resume at the same spot with your speed, heading, Flight Assist and camera view intact. Tap the current aircraft or the × to cancel. If the new airframe or its rotors won't fit, move into open space and try again.
+
+- **Keyboard** — Press **V** to cycle or **Shift+V** to open the picker. Jump straight to the Micro, Chinook, Skycrane or K-MAX with **Shift+1**, **Shift+2**, **Shift+3** or **Shift+4**. In the picker, use **1–4** or arrows and Enter. Esc cancels. Remapping Switch aircraft also moves the Shift shortcut.
+- **Gamepad** — Pause, press **X**, choose with the D-pad and press **A** to fly. **B** goes back.
+- **At a pickup** — Hover slowly with an empty hook or tongs. If another aircraft can do the job, the prompt names it. Press Hook (**Space**, gamepad **A**, or **Swap** on touch) to switch. Use the new tool when you're ready. Try it over the sugar cubes, tea bags, bucket, milk crock or biscuit pegs.
+
+Tea bags and the bucket transfer between hooks. When only one hook is available, the bucket takes priority. The picker warns before a switch would release anything. A sugar cube drops where you left it. Biscuits return to the stand on the next Chinook run. Liquid stays in the parked Skycrane and its doors close. **Reset sandbox** clears the saved tank. Flight replay starts a new recording for each aircraft.
+
 ## K-MAX sugar run
 
 [Fly the K-MAX](https://helicoptea.vercel.app/?aircraft=kmax) or choose the yellow helicopter in the picker. With Flight Assist on, centre the tongs over the five-cube pyramid beside the lidded sugar bowl, between the two kitchen cups. Lower the aircraft until the jaws line up with a cube and the grab prompt appears. The cable length at pickup is the length you fly with.
@@ -167,6 +177,8 @@ node --test tests/phone-liquid-checks.mjs # phone batch/shader preservation and 
 node tests/perf-liquid.mjs --baseline=4565a40 # seven paired CPU samples per rotor/motion scenario
 node tests/e2e.mjs                   # browser checks against npm run preview (port 4178)
 node tests/e2e.mjs http://localhost:5178/ --headed --only=desktop
+node tests/switch-checks.mjs         # flight continuity, load transfer, parked milk and tight spaces
+node tests/e2e-switch.mjs http://127.0.0.1:4382/  # keyboard, pad and touch picker, cargo prompts
 node tests/kmax-checks.mjs           # pad to cup, rotor poses, grip, stacking, slips and resets
 node tests/e2e-kmax.mjs http://127.0.0.1:4375/  # desktop and narrow touch, replay and breakup
 node tests/e2e-chinook.mjs           # Chinook through keyboard, gamepad and touch, picker, breakup
@@ -319,7 +331,7 @@ connector calls or broaden repository permissions.
 | Chinook: lower the biscuit line (hold; reels in when let go) | G | RT (as far as it is pulled) | Dunk button (shown while carrying a biscuit) |
 | Salvo (latch the bucket valve open) | double-tap G, or Shift+G | two quick RT pulls | double-tap Pour |
 | GoPro, straight down (hold) | B, or the right mouse button | LT (Aim layouts; R3 in Arcade) | GoPro button |
-| Switch aircraft | V (micro, Chinook, skycrane, K-MAX) | Pause menu | Pause menu |
+| Switch aircraft | V to cycle, Shift+V to choose, Shift+1–4 to jump | Pause then X | Helicopter icon or Swap at a pickup |
 | Flight Assist | F | Y | Assist switch (top left) |
 | Restart flight | R | Start | ↻ (top right) |
 | Reset sandbox | Shift+R | Pause menu | Pause menu |

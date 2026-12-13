@@ -531,6 +531,62 @@ body.touch-ui:not(.pad-nav) .panel button:focus-visible, body.touch-ui:not(.pad-
 .touch-btn.reel-in, .touch-btn.reel-out { width: 58px; height: 44px; border-radius: 12px; left: calc(92px + var(--safe-l)); background: #f6ede0; }
 .touch-btn.reel-in { bottom: calc(var(--zone-h) + 44px); }
 .touch-btn.reel-out { bottom: calc(var(--zone-h) - 6px); }
+/* The current livery doubles as a role picker. The world holds still while it's open. */
+.fleet-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 14px 0 10px;
+  border: 0; border-radius: 24px; background: var(--paper); box-shadow: var(--shadow);
+  color: var(--ink); font-size: 14px; font-weight: 650;
+}
+.fleet-btn .ac-icon { width: 44px; height: 30px; }
+.fleet-btn i { border: solid currentColor; border-width: 0 2px 2px 0; width: 7px; height: 7px; transform: translateY(-2px) rotate(45deg); margin-left: 2px; }
+.fleet-btn:focus-visible, .fleet button:focus-visible, body.pad-nav .fleet button:focus { outline: 3px solid var(--honey); outline-offset: 2px; }
+.fleet.panel { background: var(--cream); width: min(438px, 100%); padding: 14px 20px 18px; }
+.fleet header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.fleet h2 { margin: 0; font-size: 26px; }
+.fleet [data-act=closefleet] { border: none; background: rgba(61,35,15,.07); border-radius: 50%; width: 44px; height: 44px; font-size: 25px; line-height: 1; }
+.fleet-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.fleet-grid button {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  padding: 18px 5px 13px; background: #fffaf1; color: var(--ink); border: 1.5px solid #deceba;
+  border-radius: 15px; font-size: 13px; line-height: 1.4;
+}
+.fleet-grid button[aria-current=true] { background: #e2ecdf; border-color: #57826a; }
+.fleet-grid button:active { transform: translateY(1px); }
+@media (hover: hover) { .fleet-grid button:hover, .fleet-btn:hover { background: #fff2cd; border-color: #b28137; } }
+.fleet-grid .ac-icon { width: 96px; height: 58px; margin-bottom: 4px; }
+.fleet-grid kbd { position: absolute; top: 8px; left: 8px; }
+.fleet-grid strong { font-size: 17px; }
+.fleet-grid .flying { position: absolute; top: 7px; right: 10px; font-size: 11px; font-weight: 700; color: #38604a; }
+.fleet-grid em { margin-top: 5px; font-size: 12px; font-weight: 650; color: #38604a; font-style: normal; }
+.fleet .drops { color: #a33f28; font-weight: 650; }
+.fleet p { text-align: center; margin: 14px 0 0; font-size: 13px; }
+body.touch-ui .fleet-grid kbd, body.pad-nav .fleet-grid kbd { display: none; }
+body.touch-ui .fleet-btn, body.pad-nav .fleet-btn { padding: 0 6px; min-width: 48px; gap: 0; }
+body.touch-ui .fleet-btn .ac-icon { width: 36px; }
+body.touch-ui .fleet-btn :is(i,span), body.pad-nav .fleet-btn :is(i,span) { display: none; }
+@media (max-width: 870px) {
+  .fleet-btn { min-width: 48px; padding: 0 6px; }
+  .fleet-btn :is(i,span) { display: none; }
+}
+@media (max-width: 380px) {
+  .fleet.panel { padding: 10px 12px 14px; }
+  .fleet-grid { gap: 9px; }
+  .fleet-grid button { font-size: 12px; }
+  .fleet-grid .ac-icon { width: 82px; height: 51px; }
+  .fleet h2 { font-size: 22px; }
+}
+@media (max-height: 480px) {
+  .fleet.panel { width: min(530px, 100%); padding: 6px 14px 10px; }
+  .fleet header { margin-bottom: 5px; }
+  .fleet h2 { font-size: 22px; }
+  .fleet-grid { gap: 8px; }
+  .fleet-grid button { padding: 10px 4px; }
+  .fleet-grid .ac-icon { width: 64px; height: 36px; margin-bottom: 0; }
+  .fleet-grid strong { font-size: 15px; }
+  .fleet-grid .flying { top: 4px; right: 6px; }
+  .fleet p { margin-top: 6px; }
+}
+
 /* Touch top bar: the assist switch, restart, camera and pause. Sound, help and the rest are in Pause. */
 body.touch-ui .hud-tr [data-act=recenter], body.touch-ui .hud-tr .sound-wrap, body.touch-ui .hud-tr [data-act=help], body.touch-ui .mark-btn { display: none; }
 body.touch-ui .pill .full { display: none; }
@@ -543,15 +599,18 @@ body.touch-ui .pill .full { display: none; }
 body.touch-ui .icon-btn { width: 44px; height: 44px; }
 .hud-tr .fs-btn { display: none; }
 body.touch-ui .hud-tr .fs-btn.on { display: grid; }
+/* Full screen is still available under Pause → Display on narrow devices. */
+@media (max-width: 374px) { body.touch-ui .hud-tr .fs-btn.on { display: none; } }
+@media (min-width: 391px) and (max-width: 440px) { body.touch-ui .pill .state { display: none; } }
 /* Prompts and toasts go where the thumbs aren't: top centre between the bars in landscape, just above
    the button row in portrait. They wrap instead of running off a narrow screen. */
-body.touch-ui .prompt { white-space: normal; text-align: center; width: max-content; max-width: min(520px, max(200px, calc(100vw - 464px - 2 * max(var(--safe-l), var(--safe-r))))); font-size: 13px; padding: 8px 14px; border-radius: 18px; bottom: auto; top: calc(14px + var(--safe-t)); }
+body.touch-ui .prompt { white-space: normal; text-align: center; width: max-content; max-width: min(520px, max(200px, calc(100vw - 544px - 2 * max(var(--safe-l), var(--safe-r))))); font-size: 13px; padding: 8px 14px; border-radius: 18px; bottom: auto; top: calc(14px + var(--safe-t)); }
 body.touch-ui .prompt kbd { margin-right: 3px; }
 /* Thumb-sized tip and lesson buttons. */
 body.touch-ui .hint .skip { min-height: 40px; padding: 4px 8px; }
 body.touch-ui .lesson .ls-end { width: 40px; height: 40px; }
 body.touch-ui .toast { bottom: calc(112px + var(--safe-b)); }
-body.touch-ui .toast { max-width: min(460px, calc(100vw - 32px)); text-align: center; }
+body.touch-ui .toast { width: max-content; max-width: min(460px, calc(100vw - 32px)); text-align: center; }
 /* Portrait phones: sticks along the bottom, buttons in one row above; a gentle nudge to rotate. */
 @media (orientation: portrait) {
   #touch { --zone-h: 42vh; --zone-h: 42dvh; --zone-w: 50vw; --cell: min(72px, calc((100vw - var(--safe-l) - var(--safe-r) - 24px) / 5)); --row: calc(var(--zone-h) + 10px); }
@@ -566,6 +625,7 @@ body.touch-ui .toast { max-width: min(460px, calc(100vw - 32px)); text-align: ce
   .stick-zone.right .stick-base { left: 60%; }
   .hint { max-width: calc(100vw - 32px); top: calc(104px + var(--safe-t)); font-size: 13.5px; }
   .rotate-nudge { display: block !important; }
+  .toast.show + .rotate-nudge { visibility: hidden; }
   body.touch-ui .prompt { top: auto; bottom: calc(42vh + 84px); bottom: calc(42dvh + 84px); max-width: calc(100vw - 32px); }
   body.touch-ui .toast { bottom: auto; top: calc(64px + var(--safe-t)); }
   body.touch-ui.sugar-run:not(.pip-top) .prompt { top: calc(112px + var(--safe-t)); bottom: auto; }

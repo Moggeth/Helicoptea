@@ -45,7 +45,7 @@ const densityOf = (milk) => 1000 + (CFG.milk.density - 1000) * milk;
 // Rigid ball segments joined by rope links (they go slack, never stretch), hung from the tank. The reel
 // changes the link length. Segments collide with the world and the cargo but not with the airframe.
 class Hose {
-  constructor(heli) {
+  constructor(heli, clearance = 0) {
     const H = CFG.skycrane.hose;
     this.heli = heli;
     this.sim = heli.sim;
@@ -64,7 +64,7 @@ class Hose {
     const segLen = this.length / this.n;
     // Lay it out hanging down, then along the ground towards the nose where it meets the pad.
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(heli.quat);
-    const floorY = heli.pos.y - CFG.skycrane.gearDrop + H.headRadius + 0.0005;
+    const floorY = heli.pos.y - CFG.skycrane.gearDrop - clearance + H.headRadius + 0.0005;
     const p = this.anchorWorld.clone();
     for (let i = 0; i < this.n; i++) {
       const head = i === this.n - 1;
@@ -180,7 +180,7 @@ class Hose {
 
 // ---------------------------------------------------------------- aircraft
 export class Skycrane {
-  constructor(sim, pos, yaw) {
+  constructor(sim, pos, yaw, clearance) {
     this.sim = sim;
     const C = CFG.skycrane;
     this.type = 'skycrane';
@@ -269,7 +269,27 @@ export class Skycrane {
     this.spread = { u: new THREE.Vector3(), v: new THREE.Vector3() };
     this.updateCached();
     this.tank.xs.copy(this.pos);
-    this.hose = new Hose(this);
+    this.hose = new Hose(this, clearance);
+    this.hose.headWorld.copy(this.hose.segs.at(-1).pos);
+  }
+
+  // Only the liquid follows a parked tanker. Return with the valves closed and
+  // the slosh mass at rest relative to the moving tank.
+  parkTank() {
+    const { vol, milk, brew } = this.tank;
+    this.sim.milk.parkedTank = vol ? { vol, milk, brew } : null;
+    this.tank.vol = 0;
+  }
+
+  restoreTank() {
+    const saved = this.sim.milk.parkedTank;
+    if (!saved) return;
+    this.sim.milk.parkedTank = null;
+    const tk = Object.assign(this.tank, saved);
+    tk.fillH = tk.vol / TANK_AREA;
+    this.local(T.center[0], TANK_FLOOR + tk.fillH / 2, T.center[2], tk.xs);
+    tk.vs.copy(this.vel);
+    tk.surfN.copy(this.up);
   }
 
   get tankMass() { return this.tank ? this.tank.vol * densityOf(this.tank.milk) : 0; }

@@ -93,10 +93,11 @@ try {
     check('assist off: still flying a second later', !assist && s.state === 'flying', `assist=${assist} y=${s.y?.toFixed(3)}`);
     await page.keyboard.press('KeyF');
     await page.screenshot({ path: path.join(outDir, 'chinook-01-keyboard.png') });
+    const beforeSwap = await st(page);
     await page.keyboard.press('KeyV');
     await sleep(400);
     s = await st(page);
-    check('V switches to the next aircraft (the skycrane) on the pad', s.aircraft === 'skycrane' && s.type === 'skycrane' && s.y < 0.07, `aircraft ${s.aircraft} y=${s.y?.toFixed(3)}`);
+    check('V switches to the skycrane in flight', s.aircraft === 'skycrane' && s.type === 'skycrane' && s.y > 0.07 && Math.abs(s.y - beforeSwap.y) < 0.12, `aircraft ${s.aircraft} y=${beforeSwap.y?.toFixed(3)} → ${s.y?.toFixed(3)}`);
     await page.keyboard.press('Escape');
     await sleep(300);
     await page.click('.aircraft-row [data-id="chinook"]');

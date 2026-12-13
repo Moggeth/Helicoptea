@@ -417,7 +417,7 @@ async function boot() {
       if (paused) setPaused(false);
       if (hud.modalKind) hud.closeModal();
       input.enabled = true;
-      if (sim.aircraft !== 'micro') setAircraft('micro'); else sim.restartFlight();
+      if (sim.aircraft !== 'micro') setAircraft('micro', true); else sim.restartFlight();
       hud.hideCrash();
       sim.assist = true; store.set('assist', '1'); hud.setAssist(true);
       camRig.recenter(sim.heli ? sim.heli.heading() : camRig.yaw);
@@ -471,15 +471,15 @@ async function boot() {
   input.viewMode = fp.mode;
   if (IS_TOUCH) { document.body.classList.add('touch-ui'); $('touch').classList.remove('hidden'); }
 
-  function setPaused(p) {
+  function setPaused(p, quick = false) {
     if (p === paused || !started || replay.active) return;
     paused = p;
     if (p) input.pads.stopRumble();
     if (p && recorder.current && recorder.current.dirty) flightStore.save(recorder.current);
     audio.suspend(p);
     input.enabled = !p;
-    if (p) hud.openPause(pauseOpts());
-    else hud.closeModal();
+    if (!p) hud.closeModal();
+    else if (!quick) hud.openPause(pauseOpts());
   }
 
   // The replay freezes the world (as the pause menu does) and takes over the screen and the controls.
@@ -554,10 +554,10 @@ async function boot() {
   }
 
   const AIRCRAFT_TOASTS = {
-    micro: 'Micro heli: 24 g, nimble, one hook',
+    micro: 'Micro heli · Tea bags and milk bucket',
     kmax: 'K-MAX · Find the sugar cubes beside the bowl',
-    chinook: 'Chinook: tandem rotors, three hooks, the biscuit run',
-    skycrane: 'Skycrane: snorkel the milk up, drop it through the belly doors',
+    chinook: 'Chinook · Biscuits and three hooks',
+    skycrane: 'Skycrane · Pump and pour milk',
   };
   // A cockpit built after load: compile its shaders now, in the background where the browser can (parallel
   // shader compile), so opening the view later doesn't stall on them.
@@ -586,31 +586,81 @@ async function boot() {
       renderer.shadowMap.needsUpdate = sun;   // the world's sun still draws its shadows this frame
     }, false);
   }
-  function setAircraft(id) {
-    if (!AIRCRAFT_IDS.includes(id)) return;
+  function setAircraft(id, restart = !started) {
+    if (!AIRCRAFT_IDS.includes(id) || replay.active) return false;
+    if (sim.aircraft === id) { store.set('aircraft', id); return true; }
+    const live = !restart && !!sim.heli;
+    if (!sim.setAircraft(id, { restart })) {
+      const message = `Move into open space for the ${AIRCRAFT_NAMES[id]}`;
+      if (hud.modalKind === 'fleet') hud.fleetMessage(message);
+      else hud.toast(message);
+      return false;
+    }
     store.set('aircraft', id);
-    if (sim.aircraft === id) return;
-    sim.setAircraft(id);
+    input.aircraft = id;
     updatePicker();
     // Its cockpit is built, painted and compiled now, not the first time the view opens (desktops: phones
     // keep their GPU memory for the aircraft in use and paint the panel on first use, as before).
     if (!stepped) { cockpit.prepare(id); warmCockpit(id); }
     hud.hideCrash();
-    camRig.recenter(sim.heli ? sim.heli.heading() : camRig.yaw);
-    if (started) hud.toast(AIRCRAFT_TOASTS[id]);
+    if (!live) camRig.recenter(sim.heli.heading());
+    if (started) hud.toast(AIRCRAFT_TOASTS[id], 1.7);
+    return true;
+  }
+
+  let fleetFromPause = false;
+  function chooseAircraft(focusId) {
+    if (!started || replay.active || (hud.modalKind && hud.modalKind !== 'pause')) return;
+    fleetFromPause = paused;
+    if (!paused) setPaused(true, true);
+    hud.openFleet(sim, focusId);
+  }
+
+  function closeFleet() {
+    if (fleetFromPause) hud.openPause(pauseOpts());
+    else setPaused(false);
+  }
+
+  function requestAircraft(id) {
+    // Cycling or a shortcut must never drop something without warning.
+    if (id !== sim.aircraft && sim.heli && sim.switchLoad(id).drop) {
+      chooseAircraft(id);
+      return;
+    }
+    const changed = setAircraft(id);
+    if (paused && hud.modalKind === 'pause') {
+      if (changed) hud.openPause(pauseOpts());
+      else {
+        chooseAircraft(id);
+        hud.fleetMessage(`Move into open space for the ${AIRCRAFT_NAMES[id]}`);
+      }
+    }
   }
 
   function doAction(a, el) {
     if (a.startsWith('tune') && hud.modalKind === 'tuning' && tuningPanel.action(a, el)) return;
     switch (a) {
       case 'tuning': tuningPanel.open(); break;
-      case 'aircraft': {
-        const id = el && el.dataset && el.dataset.id ? el.dataset.id : AIRCRAFT_IDS[(AIRCRAFT_IDS.indexOf(sim.aircraft) + 1) % AIRCRAFT_IDS.length];
-        setAircraft(id);
-        if (paused) hud.openPause(pauseOpts());
+      case 'fleet': chooseAircraft(); break;
+      case 'closefleet': closeFleet(); break;
+      case 'fly': {
+        if (hud.modalKind !== 'fleet') break;
+        if (el.dataset.id === sim.aircraft) closeFleet();
+        else if (setAircraft(el.dataset.id)) setPaused(false);
         break;
       }
-      case 'attach': if (!paused) sim.toggleAttach(); break;
+      case 'aircraft': {
+        const id = el?.dataset?.id || AIRCRAFT_IDS[(AIRCRAFT_IDS.indexOf(sim.aircraft) + 1) % AIRCRAFT_IDS.length];
+        requestAircraft(id);
+        break;
+      }
+      case 'attach': {
+        if (paused) break;
+        const job = flow.switchOffer();
+        if (job) requestAircraft(job.id);
+        else sim.toggleAttach();
+        break;
+      }
       case 'replay': openReplay(); break;
       case 'mark': {
         const n = paused ? null : recorder.addNote({ tag: 'mark', source: 'flight' });
@@ -691,7 +741,8 @@ async function boot() {
       case 'padreset': { const g = input.pads.active(); if (g) { input.pads.resetBinding(g); hud.toast('Pad wiring reset to the standard layout'); } break; }
       case 'padrumble': if (input.pads.canRumble()) input.pads.rumble(0.9, 0.6, 350); else hud.toast('This controller does not report rumble support to the browser'); break;
       default:
-        if (a.startsWith('cam:')) { setView(a.slice(4)); if (paused) hud.openPause(pauseOpts()); }
+        if (a.startsWith('fly:')) requestAircraft(AIRCRAFT_IDS[Number(a.slice(4)) - 1]);
+        else if (a.startsWith('cam:')) { setView(a.slice(4)); if (paused) hud.openPause(pauseOpts()); }
         break;
     }
   }
@@ -702,7 +753,8 @@ async function boot() {
     if (input.hotas.teach || input.hotas.capture) { input.hotas.cancelTeach(); input.hotas.cancelCapture(); return; }
     if (input.pads.capture) { input.pads.cancelCapture(); return; }
     if (input.pads.wizard) { doAction('wizcancel'); return; }
-    if (hud.modalKind === 'tuning') tuningPanel.close();
+    if (hud.modalKind === 'fleet') closeFleet();
+    else if (hud.modalKind === 'tuning') tuningPanel.close();
     else if (hud.modalKind === 'controller') doAction('closecontroller');
     else if (hud.modalKind === 'help') doAction('closehelp');
     else if (hud.modalKind === 'lesson') doAction('lessonno');
@@ -832,6 +884,7 @@ async function boot() {
   const picker = $('aircraft-pick');
   for (const b of picker.querySelectorAll('[data-aircraft]')) b.insertAdjacentHTML('afterbegin', AIRCRAFT_ICONS[b.dataset.aircraft]);
   function updatePicker() {
+    hud.setAircraft(sim.aircraft);
     document.body.classList.toggle('sugar-run', sim.aircraft === 'kmax');
     for (const b of picker.querySelectorAll('button')) {
       const on = b.dataset.aircraft === sim.aircraft;
@@ -1010,6 +1063,11 @@ async function boot() {
       if (a === 'back') { if (started) back(); continue; }
       if (a === 'padLost') { if (started && input.source === 'gamepad') setPaused(true); continue; }
       if (!started) continue;
+      if (hud.modalKind === 'fleet') {
+        if (a === 'pause' || a === 'fleet') closeFleet();
+        continue;
+      }
+      if (a === 'fleet' && hud.modalKind === 'pause') { chooseAircraft(); continue; }
       if (a === 'pause' && !paused && (hud.modalKind === 'help' || hud.modalKind === 'controller')) { back(); continue; }
       if (a === 'pause' && hud.modalKind === 'tuning') { back(); continue; } // Esc leaves the board for the pause menu
       if (paused && !['pause', 'resume', 'help', 'mute', 'debug', 'fpsmeter', 'restart', 'reset', 'view', 'cockpit', 'camNext', 'camPrev'].includes(a) && !a.startsWith('cam:')) { if (a === 'attach') setPaused(false); continue; }
@@ -1020,17 +1078,6 @@ async function boot() {
     document.body.classList.toggle('pad-nav', input.source === 'gamepad');
     hud.updateController();
     hud.setMouse(input.mouseView(), started && !paused && !input.menuMode);
-    if (input.attachBtn) {
-      const cand = sim.sugar.active ? sim.sugar.candidate() : sim.attachCandidate();
-      if (!!cand !== input.attachBtn.classList.contains('ready') && cand) buzz(12);   // a loop just came in reach
-      input.attachBtn.classList.toggle('ready', !!cand);
-      input.attachBtn.classList.toggle('idle', !cand && !sim.sugar.held && !sim.carriedCargo().length);
-      input.touchRoot.classList.toggle('down', crashShown);   // nothing to press after a crash but Restart
-      input.attachBtn.querySelector('.lbl').textContent = sim.sugar.active ? (sim.sugar.held ? 'Drop' : 'Grab') : !cand && sim.carriedCargo().length ? 'Drop' : 'Hook';
-      const bk = sim.milk.bucket, carried = sim.carriedCargo(), carryingBucket = !!(bk && carried.includes(bk));
-      input.setTouchMode(sim.aircraft === 'skycrane', carryingBucket, carried.some((b) => b.isBiscuit));
-      input.pourBtn.classList.toggle('empty', carryingBucket && bk.vol < 1e-7);
-    }
 
     if (replay.active) { replayFrame(frameDt); return; }
 
@@ -1241,6 +1288,19 @@ async function boot() {
     // HUD.
     flow.quiet = tutorial.active;
     if (started && !paused) flow.update(frameDt * worldSpeed);
+    if (input.attachBtn && started && !paused) {
+      const btn = input.attachBtn, ready = !!flow.candidate;
+      const carried = sim.carriedCargo(), holding = sim.sugar.held || carried.length;
+      if (ready && !btn.classList.contains('ready')) buzz(12);
+      btn.classList.toggle('ready', ready);
+      btn.classList.toggle('idle', !flow.job && !ready && !holding);
+      input.touchRoot.classList.toggle('down', crashShown);
+      const label = flow.job ? 'Swap' : holding && !ready ? 'Drop' : sim.sugar.active ? 'Grab' : 'Hook';
+      if (input.attachLabel.textContent !== label) input.attachLabel.textContent = label;
+      const carryingBucket = bk && carried.includes(bk);
+      input.setTouchMode(sim.aircraft === 'skycrane', carryingBucket, carried.some(b => b.isBiscuit));
+      input.pourBtn.classList.toggle('empty', !!carryingBucket && bk.vol < 1e-7);
+    }
     if (started && !paused) tutorial.update(frameDt);
     if (!sim.assist && h) {
       const extra = sim.sugar.mass + sim.carriedCargo().reduce((m, b) => m + b.mass, 0);

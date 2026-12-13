@@ -1,3 +1,4 @@
+import { nearbyJob } from '../sim/aircraftSwitch.js';
 import { PAD, DISCARD } from '../sim/layout.js';
 
 // "the windowsill cup", or someone's own ("Agnes's tea").
@@ -70,26 +71,29 @@ export class Flow {
       assist: `Ready for the real thing? Switch Flight Assist off with ${k('assist')}. You'll hold the attitude yourself.`,
       done: null,
     };
-    const showHint = (!sim.sugar?.active || s === 'lift') && sim.state === 'flying' && s !== 'done' && !(s === 'hook' && sim.attachCandidate());
+    // Reuse one reach test for the prompt, touch button and role offer.
+    const cand = this.candidate = sim.sugar.active ? sim.sugar.candidate() : sim.attachCandidate();
+    const job = this.job = this.switchOffer(cand);
+    const showHint = !job && (!sim.sugar?.active || s === 'lift') && sim.state === 'flying' && s !== 'done' && !(s === 'hook' && cand);
     hud.showHint(this.step + 1, showHint && !this.quiet ? texts[s] : null);
 
     // Contextual prompt for attach/release.
     let prompt = null;
     if (sim.state === 'flying') {
-      const cand = sim.attachCandidate();
-      if (sim.sugar?.active && !this.quiet) {
+      if (job) prompt = dev === 'touch' ? `Tap Swap · ${job.label}` : `${k('attach')} Switch to ${job.label}`;
+      else if (sim.sugar?.active && !this.quiet) {
         const sugar = sim.sugar, grab = dev === 'touch' ? '' : k('attach') + ' ';
         if (sugar.held) {
           const p = sugar.tip;
           const cup = sim.cups.find(c => Math.hypot(c.x - p.x, c.z - p.z) < c.rIn - 0.005);
           prompt = sugar.strain > 0.03 ? 'Slow down! Losing grip' : cup
             ? `${grab}Drop into ${theCup(cup)}` : `${grab}Drop the cube over a cup or stack it`;
-        } else if (sugar.candidate()) prompt = `${grab}Grab a sugar cube`;
+        } else if (cand) prompt = `${grab}Grab a sugar cube`;
         else if (s !== 'lift' && (s !== 'done' || this.t < 8 || sugar.cubes.some(it => it.track.currP.distanceToSquared(h.pos) < 0.09))) {
           const close = sugar.cubes.some(it => !it.cup && Math.hypot(it.track.currP.x - h.pos.x, it.track.currP.z - h.pos.z) < 0.105);
           prompt = close ? 'Centre the tongs and hover low over a cube' : 'Fly to the sugar bowl between the two cups';
         }
-      } else if (cand) prompt = cand.isBucket ? `${k('attach')} Hook the milk bucket` : `${k('attach')} Hook the bag`;
+      } else if (cand) prompt = cand.isBiscuit ? `${k('attach')} Hook the biscuit` : cand.isBucket ? `${k('attach')} Hook the milk bucket` : `${k('attach')} Hook the bag`;
       else if (carried && (s === 'discard' || s === 'land' || s === 'done' || s === 'assist' || this.overDiscard(carried))) prompt = this.overDiscard(carried) ? `${k('attach')} Release over the saucer` : null;
     }
     if (!prompt && sim.state === 'flying') prompt = this.milkPrompt(k);
@@ -120,6 +124,11 @@ export class Flow {
     if (bk.valveOpen) return null;
     const cup = sim.cups.find((c) => Math.hypot(bk.pos.x - c.x, bk.pos.z - c.z) < c.rIn);
     return cup ? `Hold ${k('pour')} to pour into ${theCup(cup)}` : `Hold ${k('pour')} to pour milk`;
+  }
+
+  switchOffer(candidate = this.sim.sugar.active ? this.sim.sugar.candidate() : this.sim.attachCandidate()) {
+    if (this.quiet || candidate || !this.sim.heli) return null;
+    return nearbyJob(this.sim);
   }
 
   overDiscard(bag) {
