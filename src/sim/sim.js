@@ -381,7 +381,7 @@ export class Sim {
       if (!landed && d.p.y < 0.0 && Math.abs(d.p.x) < TABLE.halfX && Math.abs(d.p.z) < TABLE.halfZ) landed = { surface: true };
       if (!landed && (d.p.y < -0.76 || d.age > 3)) landed = { lost: true };
       if (landed) {
-        if (!landed.lost) this.emit('drip', { pos: d.p.clone(), cup: landed.cup || null, brew: d.brew });
+        if (!landed.lost) this.emit('drip', { pos: d.p.clone(), cup: landed.cup || null, brew: d.brew, speed: Math.abs(d.v.y), vx: d.v.x, vz: d.v.z });
         this.drips.splice(i, 1);
       }
     }

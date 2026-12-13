@@ -161,10 +161,12 @@ export class TeaSurface {
             float dist = length(d) + 1e-5;
             float front = age * 0.16;
             float k = 260.0;
-            float env = exp(-age * 2.2) * exp(-pow((dist - front) * 60.0, 2.0)) * r.w;
+            float delta = (dist - front) * 60.;
+            float env = exp(-age * 2.2 - delta * delta) * r.w;
             grad += (d / dist) * cos((dist - front) * k) * env;
             float back = 2.0 * uRadius - front;
-            float env2 = exp(-age * 2.8) * exp(-pow((dist - back) * 60.0, 2.0)) * r.w * 0.5;
+            delta = (dist - back) * 60.;
+            float env2 = exp(-age * 2.8 - delta * delta) * r.w * 0.5;
             grad -= (d / dist) * cos((dist - back) * k) * env2;
           }
           // Rotor wash height field: dimple, pounding rings, spiral lobes.
@@ -175,7 +177,7 @@ export class TeaSurface {
             energy = F.a;
           }
           // Outwash shearing the surface: a roughened annulus of cat's paws racing outward, calm in the eye.
-          float rough = 0.0;
+          float rough = 0.0, crest = 0.0;
           if (uWash.z > 0.001) {
             vec2 dw = vLocal - uWash.xy;
             float d = length(dw) + 1e-5, a = uWash.w;
@@ -187,13 +189,15 @@ export class TeaSurface {
             rough = uWash.z * ring * (0.25 + 2.4 * paws);
             // Capillary chop riding the streaks: short crests across the flow.
             float c1 = noise(vec2(d * 700.0 - uTime * 40.0, th * 40.0)) - 0.5;
-            float c2 = noise(vLocal * 380.0 - rd * uTime * 12.0 + 5.0) - 0.5;
-            grad += rough * (rd * c1 * 0.4 + vec2(-rd.y, rd.x) * c2 * 0.2);
+            float c2 = noise(vec2(d * 246. - uTime * 19., th * 8.)) - .5;
+            float wave = sin(d * 495. - uTime * 32. + 2. * c2 + sin(th * 4.));
+            grad += rough * (rd * (c1 * .38 + wave * .24) + vec2(-rd.y, rd.x) * c2 * .2);
+            crest = smoothstep(.48, 1., wave) * smoothstep(.22, .62, paws + c1 * .32) * min(1., uWash.z) * ring;
           }
           rough = clamp(rough + energy * 0.9, 0.0, 1.0);
           // Froth: where the wash works it hardest, flecks of foam stream across it (creamy on tea).
           float fl = noise(vLocal * 260.0 + uTime * vec2(1.6, -1.1)) * noise(vLocal * 610.0 - uTime * vec2(0.8, 1.7));
-          float froth = smoothstep(0.5, 0.95, energy) * smoothstep(0.3, 0.55, fl);
+          float froth = max(crest, smoothstep(.55, .95, energy) * smoothstep(.34, .6, fl) * .72);
           // Gentle idle shimmer.
           grad += 0.022 * vec2(noise(vLocal * 70.0 + uTime * 0.5) - 0.5, noise(vLocal * 70.0 - uTime * 0.4 + 7.0) - 0.5);
           vec3 n = normalize(vec3(-grad.x, 1.0, -grad.y));
@@ -236,7 +240,7 @@ export class TeaSurface {
           float nh = max(dot(n, Hh), 0.0);
           float spec = pow(nh, mix(260.0, 900.0, rough)) * mix(2.4, 1.8, rough) * sunlit;   // glitter: many tiny glints, not a smear
 
-          vec3 col = mix(base, refl, fres * 0.9) + spec * vec3(1.0, 0.95, 0.85);
+          vec3 col = mix(base, refl, fres * .9) + (spec + .36 * crest) * vec3(1., .95, .85);
           // Light crossing the tea at a slant travels further through it, so it hides the cup floor sooner.
           float op = 1.0 - pow(1.0 - uOpacity, 1.0 / max(abs(V.y), 0.2));
           float alpha = clamp(op + fres * 0.5 + plume * 0.25 + men * 0.15 + spec + froth * 0.5, 0.0, 1.0);

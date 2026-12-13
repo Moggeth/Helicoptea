@@ -201,10 +201,12 @@ ${NOISE}`)
       owG = (F.rg * 2.0 - 1.0) * uOWSlope; owE = F.a;
     }
   }
-  if (uOWWash.z > 0.001) {
+  float owCrest = 0.;
+  vec2 dw = vOWW.xz - uOWWash.xy;
+  // Skip all the flowing noise outside the rotor's footprint.
+  if (uOWWash.z > 0.001 && dot(dw, dw) < 6.25 * uOWFoot * uOWFoot) {
     // The outwash tearing across the water: a ring of cat's paws streaming outward, curling with the
     // rotor's swirl, glassy in the eye.
-    vec2 dw = vOWW.xz - uOWWash.xy;
     float d = length(dw) + 1e-5, a = uOWWash.w;
     vec2 rd = dw / d;
     float ring = smoothstep(0.2 * a, 0.8 * a, d) * exp(-pow(max(0.0, d - 1.2 * a) / (0.9 * uOWFoot), 2.0));
@@ -212,8 +214,13 @@ ${NOISE}`)
     float paws = owNoise(vec2(th * 11.0, d / a * 2.0 - uOWTime * 5.5)) * owNoise(vec2(th * 27.0 + 3.0, d / a * 4.5 - uOWTime * 9.0));
     owRough = uOWWash.z * ring * (0.3 + 2.6 * paws);
     float c1 = owNoise(vec2(d * 260.0 - uOWTime * 30.0, th * 40.0)) - 0.5;
-    float c2 = owNoise(owL * 160.0 - rd * uOWTime * 10.0 + 5.0) - 0.5;
-    owG += owRough * (rd * c1 * 0.45 + vec2(-rd.y, rd.x) * c2 * 0.22);
+    float c2 = owNoise(vec2(d * 124.0 - uOWTime * 13.0, th * 14.0)) - 0.5;
+    // Broken travelling wavelets. Couple the bright caps to the same moving
+    // slope as the reflections, so they sweep out from beneath the rotor.
+    float wave = sin(d * 225. - uOWTime * 35. + 3. * c2 + sin(th * 5.));
+    owG += owRough * (rd * (.36 * c1 + .17 * wave) + vec2(-rd.y, rd.x) * c2 * .21);
+    owCrest = smoothstep(.62, 1., wave) * smoothstep(.25, .72, paws + c1 * .34)
+            * min(1., uOWWash.z) * ring;
   }
   owRough = clamp(owRough + owE * 0.9, 0.0, 1.0);
   // Froth: where it is worked hardest the surface whitens in flecks, streaming with the flow.
@@ -222,16 +229,17 @@ ${NOISE}`)
     float owFl = owNoise(owL * 90.0 + uOWTime * vec2(1.3, -0.9)) * owNoise(owL * 210.0 - uOWTime * vec2(0.7, 1.6));
     owFroth = smoothstep(0.55, 0.95, owE) * smoothstep(0.3, 0.55, owFl);
   }
+  owFroth = max(owFroth, owCrest * .72);
   diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.2 * owRough), vec3(0.9, 0.93, 0.9), owFroth * 0.75);
   diffuseColor.a = max(diffuseColor.a, owFroth * 0.9);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if (owRough + owE > 0.0) normal = normalize(normal + (viewMatrix * vec4(-owG.x, 0.0, -owG.y, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `
   // Glitter: tiny glints winking in the roughened water.
-  if (owRough > 0.0) {
+  if (owRough > .025) {
   vec2 owGc = owL * 300.0;
-  float owGl = step(0.992 - 0.02 * owRough, owHash(floor(owGc) + floor(uOWTime * 24.0) * 0.37)) * smoothstep(0.42, 0.1, length(fract(owGc) - 0.5));
-  outgoingLight += vec3(1.0, 0.96, 0.88) * owGl * owRough * 1.2;
+  float owGl = smoothstep(.97, 1., owHash(floor(owGc))) * (1. - smoothstep(.1, .42, length(fract(owGc) - .5)));
+  outgoingLight += vec3(1., .98, .92) * (owGl * (owCrest + .12 * owRough) + .18 * owCrest);
   }
 #include <opaque_fragment>`);
     // (Only the standard material has roughness; the Phong stand-in has no such chunk.)

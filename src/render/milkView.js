@@ -237,7 +237,7 @@ export class MilkView {
     return g;
   }
 
-  updatePuddles() {
+  updatePuddles(dt) {
     const pds = this.sim.milk.puddles;
     for (let i = 0; i < this.puddleMeshes.length; i++) {
       const mesh = this.puddleMeshes[i];
@@ -251,7 +251,7 @@ export class MilkView {
         mesh.rotation.y = pd.seed * 6.28;
       }
       mesh.visible = true;
-      mesh.userData.r += (pd.r - mesh.userData.r) * 0.12;
+      mesh.userData.r += (pd.r - mesh.userData.r) * (1 - Math.exp(-dt * 12));
       // on the table top, a puddle over the linen runner lies on the cloth, not under it
       const onRunner = pd.y === 0 && Math.abs(pd.z) < RUNNER.halfZ && Math.abs(pd.x) < TABLE.halfX;
       mesh.position.set(pd.x, pd.y + 0.0004 + (onRunner ? RUNNER.lift : 0), pd.z);
@@ -276,7 +276,7 @@ export class MilkView {
           milkyTea(e.vessel.brew, e.vessel.milk, _c);
           for (let i = 0; i < 2; i++) {
             const a = Math.random() * 6.283, sp = rand(0.08, 0.25);
-            this.view.smoke.emit({ p: [e.pos.x, e.vessel.waterY + 0.002, e.pos.z], v: [Math.cos(a) * sp, rand(0.25, 0.6), Math.sin(a) * sp], life: rand(0.2, 0.4),
+            this.view.liquid.pool.emit({ p: [e.pos.x, e.vessel.waterY + 0.002, e.pos.z], v: [Math.cos(a) * sp, rand(0.25, 0.6), Math.sin(a) * sp], life: rand(0.2, 0.4),
               size0: rand(0.0018, 0.003), size1: 0.0012, col0: [_c.r, _c.g, _c.b], alpha: 0.95, grav: 9.81, drag: 0.4, kind: 1 });
           }
         }
@@ -289,7 +289,7 @@ export class MilkView {
         const n = Math.min(10, 2 + Math.round(e.vol * 1e6 * 3 + e.speed * 3));
         for (let i = 0; i < n; i++) {
           const a = Math.random() * 6.283, sp = rand(0.1, 0.35) * (0.4 + e.speed * 0.5);
-          this.view.smoke.emit({ p: [e.pos.x, e.pos.y + 0.0015, e.pos.z], v: [Math.cos(a) * sp, rand(0.2, 0.55) * (0.4 + e.speed * 0.4), Math.sin(a) * sp], life: rand(0.25, 0.5),
+          this.view.liquid.pool.emit({ p: [e.pos.x, e.pos.y + 0.0015, e.pos.z], v: [Math.cos(a) * sp, rand(0.2, 0.55) * (0.4 + e.speed * 0.4), Math.sin(a) * sp], life: rand(0.25, 0.5),
             size0: rand(0.0018, 0.0034), size1: 0.0012, col0: [_c.r, _c.g, _c.b], alpha: 1, grav: 9.81, drag: 0.4, kind: 1 });
         }
         break;
@@ -298,12 +298,13 @@ export class MilkView {
         const surf = this.surfaceOf(e.vessel);
         if (!surf || !e.vessel) break;
         const sp = Math.min(e.speed, 1.2);
+        surf.kick(e.pos.x, e.pos.z, .05 + .08 * sp);
         surf.addRipple(e.pos.x, e.pos.z, 0.5 + sp * 2.5, this.view.time);
         milkyTea(e.vessel.brew, e.vessel.milk, _c);
         const n = Math.round(4 + sp * 20);
         for (let i = 0; i < n; i++) {
           const a = Math.random() * 6.283, r = rand(0.1, 0.4) * (0.3 + sp);
-          this.view.smoke.emit({ p: [e.pos.x + Math.cos(a) * 0.015, e.vessel.waterY + 0.002, e.pos.z + Math.sin(a) * 0.015], v: [Math.cos(a) * r, rand(0.3, 1.0) * (0.25 + sp), Math.sin(a) * r],
+          this.view.liquid.pool.emit({ p: [e.pos.x + Math.cos(a) * 0.015, e.vessel.waterY + 0.002, e.pos.z + Math.sin(a) * 0.015], v: [Math.cos(a) * r, rand(0.3, 1.0) * (0.25 + sp), Math.sin(a) * r],
             life: rand(0.25, 0.55), size0: rand(0.0025, 0.0045), size1: 0.0015, col0: [_c.r, _c.g, _c.b], alpha: 0.95, grav: 9.81, drag: 0.5, kind: 1 });
         }
         break;
@@ -316,7 +317,7 @@ export class MilkView {
         const n = Math.round((10 + 60 * f) * q), m = Math.round((2 + 8 * f) * q);
         for (let i = 0; i < n; i++) {
           _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.2, 0.9) * (0.4 + 0.6 * f) * hit).addScaledVector(e.vel, 0.4);
-          this.view.smoke.emit({ p: [e.pos.x, e.pos.y, e.pos.z], v: [_v.x, _v.y, _v.z], life: rand(0.35, 0.8), size0: rand(0.0015, 0.004), size1: 0.0012,
+          this.view.liquid.pool.emit({ p: [e.pos.x, e.pos.y, e.pos.z], v: [_v.x, _v.y, _v.z], life: rand(0.35, 0.8), size0: rand(0.0015, 0.004), size1: 0.0012,
             col0: [_c.r, _c.g, _c.b], alpha: 1, grav: 9.81, drag: 0.5, kind: 1 });
         }
         for (let i = 0; i < m; i++) {
@@ -411,6 +412,6 @@ export class MilkView {
     this.bowlSurface.update(this.view.time, dt);
 
     this.updateStream();
-    this.updatePuddles();
+    this.updatePuddles(dt);
   }
 }

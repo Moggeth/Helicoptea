@@ -4,7 +4,11 @@ import { surfaceY } from '../sim/layout.js';
 import { milkyTea } from './water.js';
 import { shear } from './rippleField.js';
 import { OpenWash, waterAt, hasWater } from './openWater.js';
-import { radialTexture } from './textures.js';
+import { LiquidImpacts } from './liquidImpacts.js';
+import { RUNNER } from './cloth.js';
+
+const tile = (x, z) => Math.floor(x) * 2048 + Math.floor(z);
+const _drop = new THREE.Color();
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
@@ -29,39 +33,69 @@ export class LiquidWash {
   constructor(view) {
     this.view = view;
     this.surfaces = [];
-    this.pool = new ParticlePool(Math.max(120, Math.round(view.quality.particles * 0.85)), { additive: false });
+    this.tiles = new Map();
+    this.pool = new ParticlePool(Math.max(120, Math.round(view.quality.particles * .85)), { liquid: true });
     view.scene.add(this.pool.points);
     this.open = hasWater() ? new OpenWash(view.quality) : null;
-    this.waterAt = waterAt;   // (for tests and the debug readout)
-    this.spots = new WetSpots(view.scene, view.quality.lite ? 28 : 48);
-    this.crowns = 0;
+    this.waterAt = waterAt;
+    this.spots = new LiquidImpacts(view.scene, view.quality.lite);
+    this.crownBudget = 3;
+    this.ringBudget = 2;
     this.stats = { coupled: 0, spray: 0, mist: 0, slop: 0, crowns: 0, spots: 0, open: 0, openSpray: 0, puddleSpray: 0, landed: 0, landedInLiquid: 0, ms: 0 };
+    // A low jet runs up the glaze. Only jets that clear the lip can escape.
+    this.confine = (p, v, k, dt) => {
+      const s = this.surfaceAt(p[k] - v[k] * dt, p[k + 2] - v[k + 2] * dt);
+      if (!s || p[k + 1] >= s.cup.topY) return;
+      const c = s.cup, dx = p[k] - c.x, dz = p[k + 2] - c.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < c.rIn * c.rIn) return;
+      const scale = (c.rIn - .0006) / Math.sqrt(d2);
+      p[k] = c.x + dx * scale;
+      p[k + 2] = c.z + dz * scale;
+      if (v[k + 1] < .15) {
+        const out = (dx * v[k] + dz * v[k + 2]) / d2;
+        v[k] -= 1.3 * out * dx;
+        v[k + 2] -= 1.3 * out * dz;
+      }
+    };
     this.floorFn = (x, z) => {
       const s = this.surfaceAt(x, z);
-      if (s) return s.cup.waterY;
-      if (this.open && this.open.on) { const y = this.open.surfaceY(x, z); if (y === y) return y; }
-      return surfaceY(x, z) + 0.001;
+      if (s) return this.level(s, x, z);
+      if (this.open?.on) {
+        const y = this.open.surfaceY(x, z);
+        if (Number.isFinite(y)) return y;
+      }
+      const base = surfaceY(x, z);
+      return base + (base < -.5 ? .0032 : base === 0 && Math.abs(z) < RUNNER.halfZ ? RUNNER.lift : 0);
     };
-    // Drops landing back in a liquid ring it (and the bigger ones throw up a little crown of droplets);
-    // drops landing on anything else leave a wet spot.
-    this.onLand = (x, y, z, size, speed) => {
+    this.onLand = (x, y, z, size, speed, vx, vz, r, g, b) => {
       this.stats.landed++;
-      const s = this.surfaceAt(x, z);
-      const big = size > 0.0015 && speed > 0.35;
+      // Secondary droplets are smaller than this threshold. No recursive splashes.
+      if (size < .0015 || speed <= 0) return;
+      const s = this.surfaceAt(x, z), o = this.open;
+      const strong = size * speed > .00145;
+      _drop.setRGB(r, g, b);
       if (s) {
         this.stats.landedInLiquid++;
-        s.kick(x, z, 0.012 + (big ? size * 6 : 0));
-        if (big) this.crown(x, y, z, s.opts.water ? _c.set(s.opts.water.color).multiplyScalar(1.4) : milkyTea(s.cup.brew, s.cup.milk || 0, _c).multiplyScalar(1.2));
-        return;
-      }
-      const o = this.open;
-      if (o && o.on && o.surfaceY(x, z) === o.surfaceY(x, z)) {
+        s.kick(x, z, .008 + Math.min(.025, size * speed * 7));
+        if (strong && this.ringBudget >= 1) {
+          s.addRipple(x, z, .16, this.view.time);
+          this.ringBudget--;
+        }
+      } else if (o?.on && Number.isFinite(o.surfaceY(x, z))) {
         this.stats.landedInLiquid++;
-        o.field.impulse(x - o.x, z - o.z, 0.02 + size * 8, 0.004);
-        if (big) this.crown(x, y, z, o.spray);
-        return;
+        if (strong && this.ringBudget >= 1) {
+          // A drop is smaller than a pond texel. Spread the push across nearby
+          // cells and draw the fine wavefront at the exact point of contact.
+          o.field.impulse(x - o.x, z - o.z, .009, o.field.dx * .62);
+          this.spots.add(x, o.y, z, size, speed, vx, vz, o.spray, true);
+          this.ringBudget--;
+        }
+      } else if (size >= .0019 && speed > .32) {
+        this.spots.add(x, y, z, size, speed, vx, vz, _drop, false);
+        this.stats.spots++;
       }
-      if (size > 0.0012 && Math.random() < 0.45) { this.spots.add(x, y, z, size * rand(2.6, 5.5)); this.stats.spots++; }
+      if (strong) this.crown(x, y, z, _drop, speed, vx, vz);
     };
     // Mist and spray ride the air, except inside a vessel, where the wash spilling over the opening
     // recirculates: up and out along the walls (a cavity vortex), which is what lifts the mist out. Over
@@ -89,14 +123,33 @@ export class LiquidWash {
     };
   }
 
-  add(surface) { this.surfaces.push(surface); return surface; }
+  // The liquid levels move but vessel footprints are fixed. A particle only
+  // visits the vessels overlapping its metre tile, even in the full neighbourhood.
+  add(surface) {
+    this.surfaces.push(surface);
+    const c = surface.cup;
+    for (let i = Math.floor(c.x - c.rIn); i <= c.x + c.rIn; i++) {
+      for (let j = Math.floor(c.z - c.rIn); j <= c.z + c.rIn; j++) {
+        const key = tile(i, j);
+        if (!this.tiles.has(key)) this.tiles.set(key, []);
+        this.tiles.get(key).push(surface);
+      }
+    }
+    return surface;
+  }
 
   surfaceAt(x, z) {
-    for (const s of this.surfaces) {
+    const list = this.tiles.get(tile(x, z));
+    if (list) for (const s of list) {
       const c = s.cup;
       if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.rIn * c.rIn) return s;
     }
     return null;
+  }
+
+  level(s, x, z) {
+    const c = s.cup;
+    return Math.min(c.topY - .0008, c.waterY + s.field.heightAt(x - c.x, z - c.z));
   }
 
   // Before the surfaces update: work out which wake lands on which liquid, and how hard.
@@ -146,7 +199,7 @@ export class LiquidWash {
       const px = wk.hub.x + wk.dir.x * sW, pz = wk.hub.z + wk.dir.z * sW;
       const vg = (2 * wk.vi) / (1 + Math.max(0, sW - R) / (3.5 * R));
       const foot = R * (0.75 + 0.35 * Math.min(2, sW / R));
-      const ov = waterAt(px, pz) === waterAt(px, pz) ? 1 : 0.6;
+      const ov = Number.isFinite(waterAt(px, pz)) ? 1 : 0.6;
       const I = Math.min(1.8, vg * vg * 0.12) * ov;
       if (I < 0.02) return;
       const f = this.forcing(px, pz, vg, ov, I, foot, 0.35, rot, wi, wk);
@@ -181,16 +234,17 @@ export class LiquidWash {
     };
   }
 
-  // A little crown of droplets where a big drop lands in liquid (a few a frame at most).
-  crown(x, y, z, col) {
-    if (this.crowns >= 6) return;
-    this.crowns++;
+  // A short fan of secondary drops, carried forward by the incoming jet.
+  crown(x, y, z, col, speed, vx, vz) {
+    if (this.crownBudget < 1 || this.pool.count + 4 > this.pool.max) return;
+    this.crownBudget--;
     this.stats.crowns++;
-    const n = 3 + (Math.random() < 0.5 ? 1 : 0), a0 = Math.random() * TWO_PI;
+    const k = Math.min(1, speed * .85);
+    const n = k > .8 ? 4 : 3, a0 = Math.random() * TWO_PI;
     for (let i = 0; i < n; i++) {
-      const a = a0 + i / n * TWO_PI, hs = rand(0.06, 0.2);
-      this.pool.emit({ p: [x, y + 0.001, z], v: [Math.cos(a) * hs, rand(0.25, 0.55), Math.sin(a) * hs], life: rand(0.25, 0.45),
-        size0: rand(0.0007, 0.0011), size1: 0.0006, col0: [col.r, col.g, col.b], alpha: 0.9, grav: 9.81, drag: 0.5, kind: 1 });
+      const a = a0 + i / n * TWO_PI, hs = rand(.08, .25) * (.55 + k);
+      this.pool.emit({ p: [x, y + .0009, z], v: [Math.cos(a) * hs + vx * .24, rand(.16, .42) * (.6 + k), Math.sin(a) * hs + vz * .24],
+        life: .35, size0: rand(.0008, .00144), size1: .0006, col0: [col.r, col.g, col.b], alpha: .92, grav: 9.81, drag: .7, kind: 1 });
     }
   }
 
@@ -198,99 +252,94 @@ export class LiquidWash {
   update(dt) {
     const t0 = performance.now();
     const q = this.view.quality.steam;
-    this.crowns = 0;
+    this.crownBudget = Math.min(4, this.crownBudget + dt * 54 * q);
+    this.ringBudget = Math.min(3, this.ringBudget + dt * 62 * q);
     for (const s of this.surfaces) {
-      if (!s.forcing.length) continue;
-      const f = s.forcing[0], c = s.cup;
-      // Spray: drops torn off the sheared annulus, thrown radially, low and fast. A few clear the rim.
-      const sprayRate = q * 120 * Math.pow(Math.max(0, f.vg - 1.3), 1.5);
-      s.sprayAcc = (s.sprayAcc || 0) + dt * sprayRate;
-      const col = s.opts.water ? _c.set(s.opts.water.color).multiplyScalar(1.4) : milkyTea(c.brew, c.milk || 0, _c).multiplyScalar(1.25);
-      while (s.sprayAcc > 1) {
-        s.sprayAcc -= 1;
-        // Anywhere on the liquid, weighted to where the outwash shears it; thrown away from the wake's centre.
-        const pa = Math.random() * TWO_PI, pr = c.rIn * 0.92 * Math.sqrt(Math.random());
-        const x = Math.cos(pa) * pr, z = Math.sin(pa) * pr;
-        if (Math.random() > shear(f, x, z)) continue;
-        const a = Math.atan2(z - f.z, x - f.x);
-        const hs = f.vg * rand(0.12, 0.4), up = Math.random() < 0.16 ? rand(0.6, 1.05) : rand(0.15, 0.55);
-        this.pool.emit({ p: [c.x + x, c.waterY + 0.0015, c.z + z], v: [Math.cos(a) * hs + f.tx * f.vg * 0.3, up, Math.sin(a) * hs + f.tz * f.vg * 0.3],
-          life: rand(0.5, 0.9), size0: rand(0.0012, 0.0028), size1: 0.0009, col0: [col.r, col.g, col.b], alpha: 0.9, grav: 9.81, drag: 0.8, kind: 1 });
-        this.stats.spray++;
-      }
-      // Slop: the outwash heaps the liquid against the far wall, and in a hard wash it surges up the glaze
-      // and over the rim in fat drops and little sheets (onto the saucer, the cloth, the table).
-      const surge = Math.min(1.5, 0.35 + s.field.rimSurge * 30);
-      const slopRate = q * 34 * Math.pow(Math.max(0, f.vg - 1.6), 1.3) * surge;
-      s.slopAcc = (s.slopAcc || 0) + dt * slopRate;
-      const off = Math.hypot(f.x, f.z) > c.rIn * 0.2;
-      while (s.slopAcc > 1) {
-        s.slopAcc -= 1;
-        const a = (off ? Math.atan2(-f.z, -f.x) : Math.random() * TWO_PI) + gauss() * 1.1;
-        const r = c.rIn * 0.95, hs = rand(0.12, 0.42) + f.vg * 0.05;
-        this.pool.emit({ p: [c.x + Math.cos(a) * r, c.waterY + 0.002, c.z + Math.sin(a) * r], v: [Math.cos(a) * hs + f.tx * f.vg * 0.2, rand(0.55, 1.05), Math.sin(a) * hs + f.tz * f.vg * 0.2],
-          life: rand(0.6, 1.0), size0: rand(0.0016, 0.0034), size1: 0.0012, col0: [col.r, col.g, col.b], alpha: 0.92, grav: 9.81, drag: 0.5, kind: 1 });
-        this.stats.slop++;
-      }
-      // Mist: the finest spray, light enough to billow out with the wash and hang in the air.
-      const mistRate = q * 40 * Math.max(0, f.vg - 1.7);
-      s.mistAcc = (s.mistAcc || 0) + dt * mistRate;
-      const mc = _mc.copy(col).lerp(MIST, 0.8);
-      while (s.mistAcc > 1) {
-        s.mistAcc -= 1;
-        const pa = Math.random() * TWO_PI, pr = c.rIn * 0.9 * Math.sqrt(Math.random());
-        const x = Math.cos(pa) * pr, z = Math.sin(pa) * pr;
-        if (Math.random() > shear(f, x, z)) continue;
-        const a = Math.atan2(z - f.z, x - f.x);
-        this.pool.emit({ p: [c.x + x, c.waterY + 0.003, c.z + z], v: [Math.cos(a) * f.vg * rand(0.06, 0.18), rand(0.08, 0.25), Math.sin(a) * f.vg * rand(0.06, 0.18)],
-          life: rand(1.2, 2.4), size0: 0.005, size1: rand(0.022, 0.04), col0: [mc.r, mc.g, mc.b], alpha: 0.17 * Math.min(1, f.I), grav: -0.03, drag: 1.1, kind: 0 });
-        this.stats.mist++;
-      }
+      for (const f of s.forcing) this.spray(s, f, dt, q / s.forcing.length);
     }
-    if (this.open) this.updateOpen(dt, q);
+    if (this.open) {
+      const w = this.open;
+      w.update(dt, this.view.time);
+      for (const f of w.forcing) this.spray(w, f, dt, q / w.forcing.length);
+    }
     this.puddleSpray(dt, q);
-    this.pool.update(dt, this.floorFn, this.windFn, this.onLand);
+    this.pool.update(dt, this.floorFn, this.windFn, this.onLand, this.confine);
     this.spots.update(dt);
     this.stats.ms += performance.now() - t0;
   }
 
-  // Open water: a whole sheet of spray off the annulus, a heavier mist that billows out across the water,
-  // and the field itself (stepped here; its shader is the world's water material).
-  updateOpen(dt, q) {
-    const W = this.open;
-    W.update(dt, this.view.time);
-    if (!W.forcing.length) return;
-    const f = W.forcing[0], col = W.spray;
-    const sprayRate = q * 220 * Math.pow(Math.max(0, f.vg - 1.1), 1.5);
-    W.sprayAcc = (W.sprayAcc || 0) + dt * sprayRate;
-    const reach = f.ring + f.foot * 1.1;
-    let tries = 0;
-    while (W.sprayAcc > 1 && tries++ < 400) {
-      const pa = Math.random() * TWO_PI, pr = reach * Math.sqrt(Math.random());
-      const x = f.x + Math.cos(pa) * pr, z = f.z + Math.sin(pa) * pr;
-      if (Math.random() > shear(f, x, z)) continue;
-      const wy = W.surfaceY(W.x + x, W.z + z);
-      if (!(wy === wy)) { W.sprayAcc -= 0.25; continue; }
-      W.sprayAcc -= 1;
-      const a = Math.atan2(z - f.z, x - f.x);
-      const hs = f.vg * rand(0.15, 0.5), up = Math.random() < 0.2 ? rand(0.7, 1.3) : rand(0.15, 0.6);
-      this.pool.emit({ p: [W.x + x, wy + 0.0015, W.z + z], v: [Math.cos(a) * hs + f.tx * f.vg * 0.3, up, Math.sin(a) * hs + f.tz * f.vg * 0.3],
-        life: rand(0.6, 1.1), size0: rand(0.0014, 0.0034), size1: 0.001, col0: [col.r, col.g, col.b], alpha: 0.85, grav: 9.81, drag: 0.7, kind: 1 });
-      this.stats.openSpray++;
+  // Break the shear band into little jets. A leading bead peels off a crest,
+  // trailed by finer spray with the same outward and tangential momentum.
+  spray(s, f, dt, q) {
+    const c = s.cup, open = !c, ox = c ? c.x : s.x, oz = c ? c.z : s.z;
+    const col = open ? s.spray : s.opts.water ? _c.set(s.opts.water.color).lerp(MIST, .45) : milkyTea(c.brew, c.milk || 0, _c);
+    const tint = [col.r, col.g, col.b];
+    const power = Math.min(1.25, Math.max(0, (f.vg - .95) * .48));
+    const rate = q * (open ? 245 : 135) * power ** 1.5;
+    const swirl = Math.sign(f.omega) * .17;
+    s.sprayAcc = (s.sprayAcc || 0) + dt * rate;
+    while (s.sprayAcc >= 1) {
+      s.sprayAcc--;
+      const a = Math.random() * TWO_PI;
+      const radius = f.ring * rand(.7, 1.6) + rand(0, .36) * f.foot;
+      let x = f.x + Math.cos(a) * radius, z = f.z + Math.sin(a) * radius;
+      if (c && x*x + z*z > (.93 * c.rIn) ** 2) {
+        // A small cup may intercept just one side of a wide wake.
+        const r = c.rIn * rand(.34, .91);
+        x = Math.cos(a) * r;
+        z = Math.sin(a) * r;
+        if (Math.random() > shear(f, x, z)) continue;
+      }
+      const y = open ? s.surfaceY(ox + x, oz + z) : this.level(s, ox + x, oz + z);
+      if (!Number.isFinite(y)) continue;
+      const dx = x - f.x, dz = z - f.z, d = Math.sqrt(dx*dx + dz*dz) + .0001;
+      const hx = (dx - swirl * dz) / d + f.tx * .55;
+      const hz = (dz + swirl * dx) / d + f.tz * .55;
+      const hs = Math.min(4, f.vg) * rand(.17, .46);
+      const up = (Math.random() < .27 ? rand(.75, 1.17) : rand(.26, .64)) * Math.sqrt(power);
+      const size = rand(.00165, .00345);
+      const n = Math.random() < .76 ? 2 : 1;
+      const delay = Math.max(0, dt - s.sprayAcc / rate);
+      for (let i = 0; i < n; i++) {
+        const speed = i ? hs * rand(.68, .86) : hs;
+        this.pool.emit({ p: [ox + x, y + .001, oz + z], v: [hx * speed, i ? up * rand(.56, .87) : up, hz * speed],
+          life: .75, delay, size0: i ? size * .55 : size, size1: .0009, col0: tint, alpha: .92, grav: 9.81, drag: .8, kind: 1 });
+        if (open) this.stats.openSpray++;
+        else this.stats.spray++;
+      }
     }
-    const mistRate = q * 70 * Math.max(0, f.vg - 1.4);
-    W.mistAcc = (W.mistAcc || 0) + dt * mistRate;
-    const mc = _mc.copy(col).lerp(MIST, 0.75);
-    tries = 0;
-    while (W.mistAcc > 1 && tries++ < 200) {
-      const pa = Math.random() * TWO_PI, pr = reach * Math.sqrt(Math.random());
-      const x = f.x + Math.cos(pa) * pr, z = f.z + Math.sin(pa) * pr;
-      const wy = W.surfaceY(W.x + x, W.z + z);
-      if (!(wy === wy) || Math.random() > shear(f, x, z)) { W.mistAcc -= 0.25; continue; }
-      W.mistAcc -= 1;
-      const a = Math.atan2(z - f.z, x - f.x);
-      this.pool.emit({ p: [W.x + x, wy + 0.004, W.z + z], v: [Math.cos(a) * f.vg * rand(0.1, 0.3), rand(0.05, 0.2), Math.sin(a) * f.vg * rand(0.1, 0.3)],
-        life: rand(1.4, 2.8), size0: 0.008, size1: rand(0.03, 0.06), col0: [mc.r, mc.g, mc.b], alpha: 0.16 * Math.min(1, f.I), grav: -0.02, drag: 0.9, kind: 0 });
+
+    if (c) {
+      // The far wall throws bigger beads as the surface surges against it.
+      const surge = Math.min(1.5, .35 + s.field.rimSurge * 30);
+      const rate = q * 27 * Math.min(3, Math.max(0, f.vg - 1.6)) ** 1.3 * surge;
+      s.slopAcc = (s.slopAcc || 0) + dt * rate;
+      while (s.slopAcc >= 1) {
+        s.slopAcc--;
+        const off = Math.hypot(f.x, f.z) > c.rIn * .2;
+        const a = (off ? Math.atan2(-f.z, -f.x) : Math.random() * TWO_PI) + gauss() * 1.1;
+        const dx = Math.cos(a), dz = Math.sin(a), x = ox + dx * c.rIn * .93, z = oz + dz * c.rIn * .93;
+        const hs = rand(.21, .59) + f.vg * .05;
+        this.pool.emit({ p: [x, this.level(s, x, z) + .0015, z], v: [dx * hs + f.tx * .3, rand(.65, 1.08), dz * hs + f.tz * .3],
+          life: .85, delay: Math.max(0, dt - s.slopAcc / rate), size0: rand(.0022, .0038), size1: .0016, col0: tint, alpha: .95, grav: 9.81, drag: .5, kind: 1 });
+        this.stats.slop++;
+      }
+    }
+
+    // Translucent mist hangs behind a pass. Spend a fixed number of attempts
+    // even on a narrow puddle where most of the wake misses the water.
+    s.mistAcc = (s.mistAcc || 0) + dt * q * (open ? 88 : 48) * power;
+    while (s.mistAcc >= 1) {
+      s.mistAcc--;
+      const a = Math.random() * TWO_PI, r = (c ? c.rIn * .9 : f.foot) * Math.sqrt(Math.random());
+      const x = (c ? 0 : f.x) + Math.cos(a) * r, z = (c ? 0 : f.z) + Math.sin(a) * r;
+      const y = open ? s.surfaceY(ox + x, oz + z) : c.waterY;
+      if (!Number.isFinite(y) || Math.random() > shear(f, x, z)) continue;
+      const angle = Math.atan2(z - f.z, x - f.x) + swirl, hs = f.vg * rand(.09, .24);
+      const mc = _mc.copy(col).lerp(MIST, .78);
+      this.pool.emit({ p: [ox + x, y + .003, oz + z], v: [Math.cos(angle) * hs, rand(.05, .24), Math.sin(angle) * hs],
+        life: rand(.65, 1.6), size0: .008, size1: open ? .061 : .039, col0: [mc.r, mc.g, mc.b],
+        alpha: .16 * Math.min(1, f.I), grav: -.02, drag: .9 });
       this.stats.mist++;
     }
   }
@@ -328,61 +377,16 @@ export class LiquidWash {
 
   clear() {
     this.pool.clear();
-    for (const s of this.surfaces) { s.forcing.length = 0; s.field.clear(); }
+    for (const s of this.surfaces) {
+      s.forcing.length = 0;
+      s.field.flatten();
+      s.sprayAcc = s.mistAcc = s.slopAcc = s.washS = 0;
+      for (const r of s.ripples) r.z = -100;
+    }
+    if (this.open) this.open.sprayAcc = this.open.mistAcc = 0;
     if (this.open) this.open.clear();
     this.spots.clear();
+    this.crownBudget = 3;
+    this.ringBudget = 2;
   }
-}
-
-// Wet spots where spray and slop land on something dry: dark, soft-edged, shrinking as they dry. One
-// instanced draw; the oldest spot is reused once they are all taken.
-class WetSpots {
-  constructor(scene, max) {
-    this.max = max;
-    this.mat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(255,255,255,0.55)', 'rgba(255,255,255,0)', 64), color: 0x2a1d12, transparent: true, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: false });
-    this.mat.name = 'liquid-wet-spots';
-    this.mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2), this.mat, max);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
-    this.mesh.userData.noAO = true;
-    this.mesh.count = 0;
-    this.mesh.matrixAutoUpdate = false;
-    scene.add(this.mesh);
-    this.x = new Float32Array(max); this.y = new Float32Array(max); this.z = new Float32Array(max);
-    this.r = new Float32Array(max); this.age = new Float32Array(max); this.life = new Float32Array(max);
-    this.n = 0;
-    this.next = 0;
-    this.m = new THREE.Matrix4();
-  }
-
-  add(x, y, z, r) {
-    let i = this.next;
-    this.next = (this.next + 1) % this.max;
-    if (this.n < this.max) this.n++;
-    // (Outdoors the garden's patio and lawn are drawn a few millimetres above the ground they stand for.)
-    this.x[i] = x; this.y[i] = y + (y < -0.5 ? 0.0032 : 0); this.z[i] = z; this.r[i] = Math.min(0.012, r); this.age[i] = 0; this.life[i] = rand(14, 26);
-    // A drop landing beside a wet spot runs into it: grow that one a little too.
-    for (let k = 0; k < this.n; k++) if (k !== i && this.age[k] < this.life[k] && Math.hypot(this.x[k] - x, this.z[k] - z) < this.r[k]) { this.r[k] = Math.min(0.02, this.r[k] * 1.08); this.age[k] *= 0.7; }
-    this.dirty = true;
-  }
-
-  update(dt) {
-    if (!this.n) return;
-    let live = 0;
-    for (let i = 0; i < this.n; i++) {
-      this.age[i] += dt;
-      const t = this.age[i] / this.life[i];
-      // Dries in from its edge: full size for a while, then shrinking away.
-      const s = t >= 1 ? 0 : this.r[i] * Math.min(1, 1.4 * (1 - t));
-      if (s > 0) live++;
-      this.m.makeScale(s || 1e-6, 1, s || 1e-6).setPosition(this.x[i], this.y[i] + 0.0004, this.z[i]);
-      this.mesh.setMatrixAt(i, this.m);
-    }
-    this.mesh.count = this.n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (!live) { this.n = 0; this.mesh.count = 0; }
-  }
-
-  clear() { this.n = 0; this.next = 0; this.mesh.count = 0; }
 }

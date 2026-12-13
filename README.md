@@ -148,6 +148,8 @@ has its own ↺ reset, each group a *Reset group*, and there are presets (*Float
 
 The rotor's downwash is a small fluid simulation (wake column plus a 2D outwash solver over the table). It pushes the dangling bag and strings (never the aircraft itself), ripples the linen runner, blows steam and dust, nods the flowers, and dimples and sprays the tea. Ambient occlusion (GTAO) grounds everything on desktop. See [docs/DESIGN.md](docs/DESIGN.md).
 
+Try hovering low over the green mug, then drift sideways past the rim. The wash sends flecks up the glaze and over the edge. Drops that hit the table kick up smaller beads and spread into wet patches. Over the pond or a patio puddle, watch the broken wave crests and the small rings left as spray falls back. [Water effects and checks](docs/DESIGN.md#rotor-wash-on-liquids-srcrenderrotorwashjs-srcrenderripplefieldjs-srcrenderwaterjs)
+
 ## Playing while it's being developed
 
 - **http://localhost:4178/** is the stable build (`releases/stable`, rebuilt only after the tests pass; `releases/stable/VERSION.txt` names the commit).
@@ -175,6 +177,10 @@ npm run e2e -- replay static         # only suites whose name contains these wor
 npm run check                        # headless physics checks: both aircraft and the house + garden (Node only)
 node --test tests/phone-liquid-checks.mjs # phone batch/shader preservation and analytic liquid forcing
 node tests/perf-liquid.mjs --baseline=4565a40 # seven paired CPU samples per rotor/motion scenario
+node --test tests/spray-checks.mjs  # live drops, rim clearance, wet films, rings and reset
+node tests/perf-spray.mjs            # paired water CPU cost vs e827241, no GPU needed
+node tests/perf-interleave.mjs BEFORE_URL AFTER_URL --water  # matched mug and pond flights
+node tests/run-e2e.mjs rotorwash --outDir scratch/wash --port 4785  # build that folder first, use a free port
 node tests/e2e.mjs                   # browser checks against npm run preview (port 4178)
 node tests/e2e.mjs http://localhost:5178/ --headed --only=desktop
 node tests/switch-checks.mjs         # flight continuity, load transfer, parked milk and tight spaces

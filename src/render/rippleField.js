@@ -124,8 +124,24 @@ export class RippleField {
         const r2 = dx * dx + dz * dz;
         if (r2 > reach2) continue;
         g[k] = Math.exp(-r2 / a2);
-        const angle = f.nb * Math.atan2(dz, dx), weight = 0.6 * Math.min(1, r2 / a2 * 2.5);
-        lc[k] = weight * Math.cos(angle); ls[k] = weight * Math.sin(angle);
+        // Powers of the unit direction give cos/sin of the blade multiple.
+        // Avoid three trigonometric calls per cell whenever the aircraft moves.
+        const inv = r2 > 0 ? 1 / Math.sqrt(r2) : 0;
+        const x = dx * inv, z = dz * inv;
+        const c2 = x * x - z * z, s2 = 2 * x * z;
+        let cos = c2, sin = s2;
+        if (f.nb === 3 || f.nb === 6) {
+          cos = c2 * x - s2 * z; sin = s2 * x + c2 * z;
+          if (f.nb === 6) {
+            const s6 = 2 * cos * sin;
+            cos = cos * cos - sin * sin; sin = s6;
+          }
+        } else if (f.nb !== 2) {
+          const angle = f.nb * Math.atan2(dz, dx);
+          cos = Math.cos(angle); sin = Math.sin(angle);
+        }
+        const weight = 0.6 * Math.min(1, r2 / a2 * 2.5);
+        lc[k] = weight * cos; ls[k] = weight * sin;
       }
     }
     let sub = 0;
@@ -196,7 +212,7 @@ export class RippleField {
       const gx = ((mask[k + 1] ? h[k + 1] : hc) - (mask[k - 1] ? h[k - 1] : hc)) * inv2dx;
       const gz = ((mask[k + n] ? h[k + n] : hc) - (mask[k - n] ? h[k - n] : hc)) * inv2dx;
       // Energy: how agitated the surface is here (drives roughness, froth and glitter in the shader).
-      e[k] = e[k] * 0.92 + 0.08 * Math.min(1, Math.abs(v[k]) * 35 + Math.hypot(gx, gz) * 1.5);
+      e[k] = e[k] * 0.92 + 0.08 * Math.min(1, Math.abs(v[k]) * 35 + Math.sqrt(gx * gx + gz * gz) * 1.5);
       const q = k * 4;
       data[q] = Math.max(0, Math.min(255, 128 + gx * sS));
       data[q + 1] = Math.max(0, Math.min(255, 128 + gz * sS));

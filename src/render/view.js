@@ -5,7 +5,7 @@ import { RAPIER, GROUPS } from '../sim/physics.js';
 import { TABLE, surfaceY, BIRDBATH } from '../sim/layout.js';
 import { cloneHeliPart, makeMaterials, teabagAssets } from './models.js';
 import { buildRealisticHelicopter } from './heliModel.js';
-import { TeaSurface, teaColor, setLiquidEnvironment } from './water.js';
+import { TeaSurface, teaColor, milkyTea, setLiquidEnvironment } from './water.js';
 import { LiquidWash } from './rotorwash.js';
 import { ParticlePool } from './particles.js';
 import { StringMesh } from './strings.js';
@@ -124,7 +124,6 @@ export class View {
     this.dustAcc = 0;
     this.flowerWind = new THREE.Vector3();
     this.steamAcc = 0;
-    this.downwashAcc = 0;
     this.heliPos = new THREE.Vector3();
     this.heliQuat = new THREE.Quaternion();
     this.bagPosCarried = null;
@@ -228,14 +227,17 @@ export class View {
     const surf = this.surfaces[this.sim.cups.indexOf(e.cup)];
     if (!surf) return;
     const sp = Math.min(e.speed, 1.5);
-    surf.addRipple(e.pos.x, e.pos.z, 0.4 + sp * 2.5, this.time);
-    const col = teaColor(e.cup.brew, _c);
-    const n = Math.round(4 + sp * 26);
+    surf.addRipple(e.pos.x, e.pos.z, .4 + sp * 2.5, this.time);
+    surf.kick(e.pos.x, e.pos.z, .045 + sp * .095);
+    const col = milkyTea(e.cup.brew, e.cup.milk, _c);
+    const n = Math.round(5 + sp * 26);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, r = rand(0.1, 0.45) * (0.3 + sp);
-      this.smoke.emit({ p: [e.pos.x + Math.cos(a) * 0.01, e.cup.waterY + 0.002, e.pos.z + Math.sin(a) * 0.01],
-        v: [Math.cos(a) * r, rand(0.3, 1.1) * (0.25 + sp), Math.sin(a) * r], life: rand(0.25, 0.6), size0: rand(0.0025, 0.005), size1: 0.0015,
-        col0: [col.r * 1.1, col.g * 1.1, col.b * 1.1], alpha: 0.9, grav: 9.81, drag: 0.5 });
+      const a = (i + Math.random()) * Math.PI * 2 / n, r = rand(.1, .45) * (.3 + sp);
+      const x = e.pos.x + Math.cos(a) * .01, z = e.pos.z + Math.sin(a) * .01;
+      if ((x - e.cup.x)**2 + (z - e.cup.z)**2 > e.cup.rIn**2) continue;
+      this.liquid.pool.emit({ p: [x, this.liquid.level(surf, x, z) + .001, z],
+        v: [Math.cos(a) * r, rand(.3, 1.1) * (.25 + sp), Math.sin(a) * r], life: .75, size0: rand(.0025, .005), size1: .0015,
+        col0: [col.r, col.g, col.b], alpha: .95, grav: 9.81, drag: .5, kind: 1 });
     }
   }
 
@@ -248,13 +250,12 @@ export class View {
   }
 
   dripLand(e) {
-    if (e.cup) {
-      const surf = this.surfaces[this.sim.cups.indexOf(e.cup)];
-      surf.addRipple(e.pos.x, e.pos.z, 0.22, this.time);
-    } else {
-      const col = teaColor(e.brew, _c);
-      for (let i = 0; i < 2; i++) this.smoke.emit({ p: [e.pos.x, e.pos.y + 0.001, e.pos.z], v: [rand(-0.1, 0.1), rand(0.1, 0.25), rand(-0.1, 0.1)], life: 0.25, size0: 0.0025, size1: 0.001, col0: [col.r, col.g, col.b], alpha: 0.8, grav: 9.81 });
-    }
+    const { x, y, z } = e.pos, l = this.liquid;
+    const col = teaColor(e.brew, _c);
+    const floor = l.floorFn(x, z);
+    // A drip striking the narrow rim can break up, but has no room for a flat stain.
+    if (!e.cup && y > floor + .01) l.crown(x, y, z, col, e.speed, e.vx, e.vz);
+    else l.onLand(x, floor, z, .0035, e.speed, e.vx, e.vz, col.r, col.g, col.b);
   }
 
   dust(pos, dv) {
@@ -423,7 +424,7 @@ export class View {
       this.skycrane.update(sim.heli, alpha, dt);
     } else if (sim.heli && sim.heli.type === 'chinook') {
       this.heliModel.visible = false;
-      this.updateChinook(sim.heli, alpha, dt);
+      this.updateChinook(sim.heli, alpha);
     } else if (sim.heli) {
       const h = sim.heli;
       h.track.sample(alpha, this.heliPos, this.heliQuat);
@@ -456,21 +457,6 @@ export class View {
       this.heliBlob.scale.set(sz, sz * 1.3, 1);
       this.heliBlob.rotation.z = Math.atan2(0, 1) + (h.heading ? h.heading() : 0);
       this.heliBlob.material.opacity = 0.42 * Math.max(0, 1 - hd / 0.9);
-      // Downwash ripples on tea directly below.
-      this.downwashAcc += dt;
-      if (this.downwashAcc > 0.09) {
-        this.downwashAcc = 0;
-        for (let i = 0; i < sim.cups.length; i++) {
-          const c = sim.cups[i];
-          const dx = hub.x - c.x, dz = hub.z - c.z;
-          const hgt = hub.y - c.waterY;
-          if (Math.hypot(dx, dz) < h.def.rotorRadius + c.rIn * 0.6 && hgt < 0.35 && hgt > 0) {
-            const a = (h.thrust / (h.def.mass * 9.81)) * (1 - hgt / 0.35);
-            const ang = Math.random() * Math.PI * 2, rr = Math.random() * c.rIn * 0.8;
-            this.surfaces[i].addRipple(c.x + Math.cos(ang) * rr, c.z + Math.sin(ang) * rr, a * 0.5, this.time);
-          }
-        }
-      }
     } else {
       this.heliModel.visible = false;
       this.chinookModel.visible = false;
@@ -720,8 +706,7 @@ export class View {
   }
 
   // Tandem rotors, contact shadow and downwash for the Chinook.
-  updateChinook(h, alpha, dt) {
-    const sim = this.sim;
+  updateChinook(h, alpha) {
     const M = this.chinookModel;
     h.track.sample(alpha, this.heliPos, this.heliQuat);
     M.visible = true;
@@ -751,22 +736,6 @@ export class View {
     this.heliBlob.scale.set(sz * 0.9, sz * 2.0, 1);
     this.heliBlob.rotation.z = h.heading();
     this.heliBlob.material.opacity = 0.48 * Math.max(0, 1 - hd / 0.9);
-    // Downwash ripples from each rotor on any cup below it.
-    this.downwashAcc += dt;
-    if (this.downwashAcc > 0.07) {
-      this.downwashAcc = 0;
-      h.hubWorlds.forEach((hw, ri) => {
-        for (let i = 0; i < sim.cups.length; i++) {
-          const c = sim.cups[i];
-          const hgt = hw.y - c.waterY;
-          if (Math.hypot(hw.x - c.x, hw.z - c.z) < CFG.chinook.rotorRadius + c.rIn * 0.6 && hgt < 0.4 && hgt > 0) {
-            const a = (h.rotorT[ri] / (h.def.mass * 9.81 / 2)) * (1 - hgt / 0.4);
-            const ang = Math.random() * Math.PI * 2, rr = Math.random() * c.rIn * 0.8;
-            this.surfaces[i].addRipple(c.x + Math.cos(ang) * rr, c.z + Math.sin(ang) * rr, a * 0.55, this.time);
-          }
-        }
-      });
-    }
   }
 
   // Screen positions of cups (for the subtle brew indicator in the HUD).
@@ -783,6 +752,7 @@ export class View {
     const s = heightPx / (2 * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2));
     this.fx.material.uniforms.uScale.value = s;
     this.smoke.material.uniforms.uScale.value = s;
+    this.liquid.pool.material.uniforms.uScale.value = s;
   }
 
   focusPoint() {

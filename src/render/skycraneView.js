@@ -44,7 +44,6 @@ export class SkycraneView {
     view.scene.add(nz);
     this.nozzle = nz;
     this.rippleAcc = 0;
-    this.downwashAcc = 0;
     this.sightLv = EDGES.map(() => SIGHT.y0 - 0.001);
   }
 
@@ -77,7 +76,7 @@ export class SkycraneView {
   }
 
   update(h, alpha, dt) {
-    const view = this.view, sim = view.sim, U = this.model.userData;
+    const view = this.view, U = this.model.userData;
     h.track.sample(alpha, view.heliPos, view.heliQuat);
     const M = this.model;
     M.visible = true;
@@ -145,21 +144,6 @@ export class SkycraneView {
         const ang = view.time * 9, r = 0.006;
         surf.addRipple(head.x + Math.cos(ang) * r, head.z + Math.sin(ang) * r, h.tank.pumping ? 0.5 : 0.25, view.time);
         if (h.tank.pumping) { surf.cloud = Math.max(surf.cloud || 0, 0.15); surf.cloudAt = [head.x - ves.x, head.z - ves.z]; }
-      }
-    }
-
-    // Downwash ripples on any cup under the disc.
-    this.downwashAcc += dt;
-    if (this.downwashAcc > 0.08) {
-      this.downwashAcc = 0;
-      for (let i = 0; i < sim.cups.length; i++) {
-        const c = sim.cups[i];
-        const hgt = hub.y - c.waterY;
-        if (Math.hypot(hub.x - c.x, hub.z - c.z) < CFG.skycrane.rotorRadius + c.rIn * 0.6 && hgt < 0.45 && hgt > 0) {
-          const amp = (h.thrust / (h.def.mass * 9.81)) * (1 - hgt / 0.45);
-          const ang = Math.random() * Math.PI * 2, rr = Math.random() * c.rIn * 0.8;
-          view.surfaces[i].addRipple(c.x + Math.cos(ang) * rr, c.z + Math.sin(ang) * rr, amp * 0.6, view.time);
-        }
       }
     }
   }
