@@ -407,3 +407,5 @@ Simulation, rendering, input, game flow and UI are separate: the sim runs headle
 - Crash severity is judged from contact impulse (velocity change not explained by flight forces), rotor contact and rollover. It is tuned for fun, not certified physics.
 - Quality changes from the pause menu reload the page.
 - The Vite dev server watches files through OneDrive; if an edit doesn't appear, restart `npm run dev` (this happened once during development).
+
+For tests/e2e-tuning.mjs, repeated board opens build a fresh preview. On hosted software rendering a fixed five-second wait timed out after the clip sweep. Use the shared startupTimeout for UI readiness and wait for panel removal and flight resumption before reopening. Keep the pause-state and rig cleanup assertions.

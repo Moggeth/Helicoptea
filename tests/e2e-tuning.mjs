@@ -31,11 +31,12 @@ async function boot() {
 }
 async function openBoard() {
   await page.keyboard.press('Escape');
-  await sleep(250);
+  await page.waitForSelector('.overlay.show [data-tab=controls]', { timeout: startupTimeout(5000) });
   if (process.env.DBG) console.log('DBG', await H(() => ({ paused: window.__helicoptea.paused, modal: document.querySelector('#modal, .modal')?.className, act: document.activeElement?.outerHTML?.slice(0, 80), btn: !!document.querySelector('[data-act=tuning]') })).then(JSON.stringify));
   await page.click('.overlay.show [data-tab=controls]');
   await page.click('[data-act=tuning]');
-  await page.waitForSelector('.tune-panel', { timeout: 5000 });
+  // Reopening constructs a fresh preview rig, which can stall hosted software rendering.
+  await page.waitForSelector('.tune-panel', { timeout: startupTimeout(5000) });
 }
 const setSlider = (knob, frac) => H(({ knob, frac }) => {
   const inp = document.querySelector(`input[type=range][data-knob=${knob}]`);
@@ -222,9 +223,12 @@ for (let i = 0; i < 3; i++) {
   await page.hover('.tune-row[data-knob=gravity]');
   await sleep(300);
   await page.keyboard.press('Escape');  // Esc (gamepad B) closes the board back to the pause menu
-  await sleep(250);
+  await page.waitForSelector('.tune-panel', { state: 'detached', timeout: startupTimeout(5000) });
   escTrail.push(await H(() => `${document.querySelector('.tune-panel') ? 'board' : 'no board'}/${window.__helicoptea.paused ? 'paused' : 'flying'}`));
-  if (await H(() => window.__helicoptea.paused)) { await page.keyboard.press('Escape'); await sleep(250); }
+  if (await H(() => window.__helicoptea.paused)) {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__helicoptea.paused, null, { timeout: startupTimeout(5000) });
+  }
 }
 check('Esc closes the board back to the pause menu', escTrail.every((e) => e === 'no board/paused'), escTrail.join(', '));
 check('opening and closing the board repeatedly stays clean', await H(() => !document.querySelector('.tune-panel') && !window.__helicoptea.tuningPanel.rig));
